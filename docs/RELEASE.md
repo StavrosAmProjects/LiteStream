@@ -28,12 +28,12 @@ keyAlias=...
 keyPassword=...
 ```
 
-The release workflow expects signing values in repository secrets. The workflow must run only in the new fork repository and publish `LiteStream-TV.apk` with `update.json`.
+The release workflow expects signing values in repository secrets. The workflow must run only in the new fork repository and publish `Litestream.Future.apk` with `update.json`.
 
 ## Configure updates after the first LiteStream release
 
 1. Build a signed release with a version code higher than the previous LiteStream TV release.
-2. Publish `LiteStream-TV.apk` and `update.json` in the same GitHub release.
+2. Publish `Litestream.Future.apk` and `update.json` in the same GitHub release.
 3. `update.json` must include `versionCode`, `versionName`, `apk`, and the APK's SHA-256. `apk` may be the release asset name or a full HTTPS URL.
 4. In the app, enter the direct `update.json` URL under Settings > About > App update. Enable automatic checks if wanted.
 
@@ -43,7 +43,7 @@ Example:
 {
   "versionCode": 2,
   "versionName": "0.1.1",
-  "apk": "LiteStream-TV.apk",
+  "apk": "Litestream.Future.apk",
   "sha256": "64-character-lowercase-sha256",
   "minSupportedCode": 0,
   "mandatory": false,

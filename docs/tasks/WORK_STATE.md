@@ -2,17 +2,11 @@ Last update: 2026-12-02. Read `AGENTS.md` first, then this file.
 
 ## Current task
 
-T-071 (2 Dec 2026): Applied the maintainer-selected ten IPVIO `main` updates on `codex/litestream-update-2026-11`: lower-priority/idle-aware background work, quicker Live TV category focus and cached playlist switching, XMLTV cache, bounded live reconnect, player-button preferences, per-playlist refresh plans, phone Stalker edits, duplicate VOD cleanup with old-cache compatibility, refresh/memory details, optional WireGuard and custom DNS. The seven rejected groups remain out. Prior T-068/T-069/T-070 work stays included. `git diff --check` passes; JVM tests, Gradle build, and device checks were not run. See `docs/tasks/T-071-selected-ipvio-main-updates.md` for the precise manual checks and risks. Existing user edits to `HomeLayout.kt` and untracked `AGENTS.md` are preserved.
-
-## Current task
-
-T-070 (23 Nov 2026): Home data preparation is staged. The first pass publishes Live TV channels and saved category favourites; full provider-category and movie/series indexes are built next in the background. VOD/favorites/history tabs retain a loading screen until full data is ready; Home and Live TV can use the preview. No build/tests/device check run; see `docs/tasks/T-070-staged-home-startup.md`. Existing user edits remain untouched.
-
-T-069 (23 Nov 2026): Live TV smart-genre scanning and its delayed prewarm now follow the existing Automatic genres opt-in (default off). Provider categories remain unchanged. No tests or build run; see `docs/tasks/T-069-live-tv-smart-genres-opt-in.md` for manual verification. Existing local edits to `HomeLayout.kt` and untracked `AGENTS.md` remain untouched.
-
-T-068 (23 Nov 2026): Adapted the maintainer-approved upstream updates on `codex/litestream-tv-fork`: incomplete unsized playlist checks, Xtream category completeness check, 401/403/404 backup failover, explicit per-host TLS fallback consent, private categories, optional Media3 title-page stream details, and credential-free playlist selection JSON import/export. Existing LiteStream infrastructure was reused. `git diff --check` passes. No Gradle build, tests, or device validation was run; see `docs/tasks/T-068-approved-upstream-updates.md` for exact risks and maintainer test steps. Existing local edits to `HomeLayout.kt` and untracked `AGENTS.md` were preserved.
+T-072 (2 Dec 2026): Added Graphify code maps on the locked baseline and Future branch; prepared the Future product/build identity and renamed branch. Source map refresh/query succeeded. Future build and tablet installation remain pending; see `docs/tasks/T-072-litestream-future.md`. Pre-existing local `HomeLayout.kt` and untracked `AGENTS.md` changes in the original worktree are preserved.
 
 ## Previous tasks
+
+T-071 (2 Dec 2026): Applied the maintainer-selected ten IPVIO `main` updates on the update branch: idle-aware work, faster category browsing, XMLTV cache, bounded live reconnect, player controls, playlist refresh/edit, Stalker phone edits, duplicate VOD cleanup, diagnostics, optional WireGuard/custom DNS. Seven rejected groups remain out. `git diff --check` passed; JVM tests, Gradle build, and device checks were not run. See `docs/tasks/T-071-selected-ipvio-main-updates.md`.
 
 T-067 (20 Nov 2026): Changed upstream source sync from latest stable release tags to the official IPVIO `main` commit. After the workflow reaches the repository default branch, it creates or updates a review PR into `codex/litestream-tv-fork`; no auto-merge or upstream APK distribution. LiteStream `main` remains release-only. `git diff --check` and shell syntax checks pass; live GitHub workflow execution and Actions permissions are not verified. See `docs/tasks/T-067-sync-upstream-main.md`.
 

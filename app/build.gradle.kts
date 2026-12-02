@@ -39,7 +39,7 @@ android {
         versionCode = 1
         versionName = "0.1.0"
         // Name under the icon; the debug build overrides it (see buildTypes)
-        manifestPlaceholders["appLabel"] = "LiteStream TV"
+        manifestPlaceholders["appLabel"] = "Litestream.Future"
 
         buildConfigField("String", "TMDB_KEY", "\"${secret("TMDB_KEY")}\"")
         buildConfigField("String", "OMDB_KEY", "\"${secret("OMDB_KEY")}\"")
@@ -60,7 +60,7 @@ android {
         // Debug build can be installed beside the release build for side-by-side testing.
         debug {
             applicationIdSuffix = ".test"
-            manifestPlaceholders["appLabel"] = "LiteStream TV"
+            manifestPlaceholders["appLabel"] = "Litestream.Future"
         }
         release {
             if (hasKeystore) signingConfig = signingConfigs.getByName("release")
@@ -88,6 +88,15 @@ android {
 
     lint {
         disable += "UnsafeOptInUsageError"
+    }
+}
+
+// Give every locally installed and released artifact an unmistakable Future label.
+androidComponents {
+    onVariants { variant ->
+        variant.outputs.forEach { output ->
+            output.outputFileName.set("Litestream.Future-${variant.name}.apk")
+        }
     }
 }
 

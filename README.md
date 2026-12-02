@@ -1,10 +1,10 @@
-# LiteStream TV
+# Litestream.Future
 
-LiteStream TV is a TV-first fork of IPVIO Stream for **Android TV, Google TV and Amazon Fire TV**. It keeps IPVIO's Kotlin, Compose, Media3 player and provider infrastructure, with a simpler television flow.
+Litestream.Future is a TV-first fork of IPVIO Stream for **Android TV, Google TV and Amazon Fire TV**. It keeps IPVIO's Kotlin, Compose, Media3 player and provider infrastructure, with a simpler television flow.
 
-![LiteStream TV home screen](docs/screenshots/homescreen.jpg)
+![Litestream.Future home screen](docs/screenshots/homescreen.jpg)
 
-> **LiteStream TV does not provide any content.** It contains no channels, playlists, films or series. It is only a player for playlists that **you** add yourself. Only use sources that you are allowed to access.
+> **Litestream.Future does not provide any content.** It contains no channels, playlists, films or series. It is only a player for playlists that **you** add yourself. Only use sources that you are allowed to access.
 
 This fork is based on [IPVIO Stream](https://github.com/Emrodev/IPVIO-Stream). It preserves the upstream GPL-3.0 notices and third-party notices.
 
@@ -16,11 +16,11 @@ The LiteStream workflow is configured to check IPVIO's official `main` branch da
 
 ## Project authorship and upstream thanks
 
-LiteStream TV's product direction, branding, TV-first experience, and fork-specific improvements are by **[@StavrosAmProjects](https://github.com/StavrosAmProjects)**. This work builds on the mature IPTV and playback foundation created by **[Emrodev](https://github.com/Emrodev) and the IPVIO contributors**; I am deeply grateful for their original work. The inherited code remains under GPL-3.0, with upstream copyright and license notices preserved.
+Litestream.Future's product direction, branding, TV-first experience, and fork-specific improvements are by **[@StavrosAmProjects](https://github.com/StavrosAmProjects)**. This work builds on the mature IPTV and playback foundation created by **[Emrodev](https://github.com/Emrodev) and the IPVIO contributors**; I am deeply grateful for their original work. The inherited code remains under GPL-3.0, with upstream copyright and license notices preserved.
 
 ## Install
 
-**LiteStream TV APK release is not configured yet.** The IPVIO release APK is a different app and must not be installed as this fork.
+**Litestream.Future APK release is not configured yet.** The IPVIO release APK is a different app and must not be installed as this fork.
 
 ## Features
 
@@ -102,7 +102,7 @@ The app ships **without any API keys**. You can enter your own free keys in the 
 1. Create an account at https://www.themoviedb.org/signup and confirm the e-mail address.
 2. **Log in.** The API page shows "restricted" as long as you are not logged in.
 3. Open https://www.themoviedb.org/settings/api (or: profile picture > Settings > API) and click **Request an API key**.
-4. Choose **Developer**, accept the terms and fill in the form (application name e.g. "LiteStream TV", type "Personal use", a short description; the URL can be your GitHub page).
+4. Choose **Developer**, accept the terms and fill in the form (application name e.g. "Litestream.Future", type "Personal use", a short description; the URL can be your GitHub page).
 5. Copy the **API Key** (the 32-character one, not the "API Read Access Token").
 
 ### Get a free OMDb key
@@ -124,9 +124,9 @@ cd LITESTREAM
 ./gradlew assembleDebug        # Windows: gradlew.bat assembleDebug
 ```
 
-The APK is then in `app/build/outputs/apk/debug/`. Release signing and the in-app update source are not configured yet; see [docs/RELEASE.md](docs/RELEASE.md). Every LiteStream TV release must use the same signing key.
+The APK is then in `app/build/outputs/apk/debug/`. Release signing and the in-app update source are not configured yet; see [docs/RELEASE.md](docs/RELEASE.md). Every Litestream.Future release must use the same signing key.
 
-Package ID: `com.litestream.tv`. It installs alongside IPVIO Stream, whose app data remains separate. Export an IPVIO backup and import it in LiteStream TV to move settings and playlists. Keep IPVIO installed until the restore is confirmed.
+Package ID: `com.litestream.tv`. It installs alongside IPVIO Stream, whose app data remains separate. Export an IPVIO backup and import it in Litestream.Future to move settings and playlists. Keep IPVIO installed until the restore is confirmed.
 
 Optional Google Drive backup: [docs/GOOGLE_DRIVE.md](docs/GOOGLE_DRIVE.md).
 
@@ -147,14 +147,14 @@ licenses/                             font licences
 
 ## Project updates and contributions
 
-LiteStream TV is maintained under [@StavrosAmProjects](https://github.com/StavrosAmProjects). Please use the [GitHub repository](https://github.com/StavrosAmProjects/LiteStream) for source, issues, and project updates. The project remains free and open source.
+Litestream.Future is maintained under [@StavrosAmProjects](https://github.com/StavrosAmProjects). Please use the [GitHub repository](https://github.com/StavrosAmProjects/LiteStream) for source, issues, and project updates. The project remains free and open source.
 
 ## License
 
 Copyright (C) 2026 IPVIO Stream contributors
 Copyright (C) 2026 @StavrosAmProjects (LiteStream-specific branding, product direction, and modifications)
 
-LiteStream TV is distributed under the **GNU General Public License version 3** (see [LICENSE](LICENSE)), preserving IPVIO's license and notices. The declared Jellyfin Media3 FFmpeg decoder dependency is GPL-3.0; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for the direct dependency and font inventory. Transitive dependency licenses still need verification from the resolved release build.
+Litestream.Future is distributed under the **GNU General Public License version 3** (see [LICENSE](LICENSE)), preserving IPVIO's license and notices. The declared Jellyfin Media3 FFmpeg decoder dependency is GPL-3.0; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for the direct dependency and font inventory. Transitive dependency licenses still need verification from the resolved release build.
 
 The name "IPVIO" and the IPVIO logo identify the original project. If you publish a modified version, please use your own name and logo so that users are not confused.
 

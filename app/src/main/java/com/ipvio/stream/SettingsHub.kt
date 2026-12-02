@@ -892,7 +892,7 @@ private fun DiagPage(ctx: Context, reload: () -> Unit) {
     val cfg = LocalConfiguration.current
     val items = PlaylistStore.channels
     val counts = remember(items) { Triple(items.count { it.kind == Kind.LIVE }, items.count { it.kind == Kind.MOVIE }, items.count { it.kind == Kind.SERIES }) }
-    val version = remember { runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: "?" }
+    val version = remember { buildDisplayVersion(appVersion(ctx)) }
     val dens = ctx.resources.displayMetrics.density
     val err = Diag.lastError?.let { it + "  (" + DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(Diag.lastErrorAt)) + ")" } ?: "keiner seit dem Start"
     val lines = listOf(
@@ -1707,7 +1707,7 @@ private fun ApiKeysPhoneEntry(ctx: Context, onKeys: (Map<String, String>) -> Uni
 
 @Composable
 private fun AboutPage(ctx: Context) {
-    Text(Lang.tr("LiteStream TV · Version") + " " + appVersion(ctx), color = Color.White, fontSize = 18.sp)
+    Text(buildDisplayVersion(appVersion(ctx)), color = Color.White, fontSize = 18.sp)
     Hint(Lang.tr("LiteStream TV ist ein Player und liefert selbst keine Inhalte. Nutze nur Quellen, für die du eine Berechtigung hast."))
     Hint("Dieses Produkt verwendet die TMDB-API, wird aber nicht von TMDB unterstützt oder zertifiziert. Wertungen: OMDb. Intro-Zeiten: TheIntroDB.")
     Hint(Lang.tr("LiteStream TV ist ein Fork von IPVIO Stream und erhält dessen Hinweise zur GPL-3.0. Verwendete Bibliotheken: AndroidX/Jetpack Compose, Media3 (Apache 2.0), OkHttp, Coil (Apache 2.0), Jellyfin FFmpeg-Decoder (GPL-3.0), Schriften Outfit und Inter (SIL Open Font License)."))
