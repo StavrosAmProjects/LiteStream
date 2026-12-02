@@ -22,3 +22,8 @@ provider-template.txt
 
 # Full-size screenshot originals (the repository uses the smaller .jpg copies)
 docs/screenshots/*.png
+
+# Graphify local caches; commit only the reviewed map and report
+/graphify-out/*
+!/graphify-out/graph.json
+!/graphify-out/GRAPH_REPORT.md
