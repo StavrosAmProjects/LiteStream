@@ -139,7 +139,9 @@ private fun buildHome(all: List<Item>, source: HomeSource, ipvioWanted: Boolean,
     val movies0 = source.movies
     val series = source.series
     // Show the same movie in several versions (HD, 4K, …) only once; the version is chosen on the detail page (source)
-    val movies = PlaylistLogic.firstPerKey(movies0) { it.mk + "|" + it.lang }
+    val movies = TopRatedLogic.distinctByKey(movies0) {
+        TopRatedLogic.keyOf(it.tmdb, MetaRepo.cached(it)?.tmdbId ?: 0, false) ?: "title:${it.mk}|${it.lang}"
+    }
     val genresOk = ipvioWanted && MetaRepo.enabled() && Classifier.supported(movies.size + series.size)
     val ipvio = ipvioWanted && genresOk
     val movieP = providerGroups(movies)
@@ -226,11 +228,13 @@ private val EMPTY_HOME = HomeData(
 )
 
 private fun topRated(list: List<Item>): List<Item> =
-    list.mapNotNull { i ->
+    TopRatedLogic.distinctByKey(list.mapNotNull { i ->
         val m = MetaRepo.cached(i)
         val sc = m?.score()
-        if (m != null && (m.votes >= 300 || m.tmdbId <= 0) && sc != null) i to sc else null
-    }.sortedByDescending { it.second }.map { it.first }
+        if (m != null && (m.votes >= 300 || m.tmdbId <= 0) && sc != null) Triple(i, sc, m) else null
+    }.sortedByDescending { it.second }) { (item, _, meta) ->
+        TopRatedLogic.keyOf(item.tmdb, meta.tmdbId, item.kind == Kind.SERIES) ?: "title:${item.mk}|${item.lang}"
+    }.map { it.first }
 
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable

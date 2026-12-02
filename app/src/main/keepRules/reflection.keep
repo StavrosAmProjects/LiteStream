@@ -17,3 +17,6 @@
 -dontrepackage
 
 -keep class * extends androidx.room.RoomDatabase { <init>(); }
+
+# WireGuard tunnel library invokes its Go backend through JNI and Android VpnService.
+-keep class com.wireguard.** { *; }

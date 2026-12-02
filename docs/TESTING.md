@@ -34,6 +34,7 @@ Automatic checks:
 | T11 | Favorite order, playlist mode switch and settings reset logic | exists (`FavOrderLogicTest`, `AddFlowLogicTest`, `SettingsResetLogicTest`) |
 | T12 | Merged Live TV manual ordering and Greek smart-genre classification | added (`LiveChannelOrderLogicTest`); not run |
 | T13 | Provider country/category selection and M3U live-catalogue filtering | added (`CountryFilterLogicTest`, `LoadLogicTest`); not run |
+| T14 | EPG cache identity/expiry, idle-work timing, Live TV retry bounds, playlist refresh schedules, VOD cache compatibility, player-button preferences, DNS parsing and VPN config validation | added for T-071; not run |
 
 Manual checks on a device or Fire TV, for each release:
 
@@ -48,6 +49,7 @@ Manual checks on a device or Fire TV, for each release:
 | M7 | Playback system-bar fullscreen and restore behavior (`docs/tasks/T-039-player-system-fullscreen.md`) | open |
 | M8 | Phone Live TV flag navigation, full-width channel list, detail/Watch flow and merged reorder; Sports on TV tile to provider EPG match | open (T-048/T-049) |
 | M9 | Live playlist switching, edit/update, per-provider country/category selection, and XMLTV channel-logo fallback | open (T-059) |
+| M10 | T-071: switch large playlists while browsing; verify idle work waits for key use and playback; cold-start guide cache then forced refresh; test short Live TV drops and VOD stability; per-playlist refresh and Stalker phone edit; verify VPN consent/connect/disconnect and DNS fallback on Android TV and phone | pending; no build/device check in this environment |
 
 Not planned now: instrumented tests on an emulator in CI.
 

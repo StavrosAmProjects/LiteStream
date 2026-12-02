@@ -1,6 +1,13 @@
 # Changelog
 
 ## Unreleased
+- Keep playlist switching on the saved local catalogue and delay TV category updates until focus rests briefly; move background work to a lower-priority dispatcher and wait for remote activity to stop before starting optional work.
+- Reuse a local XMLTV guide cache, refresh it when stale or requested, and keep the previous guide if refresh fails.
+- Retry brief Live TV interruptions without changing VOD/catch-up retry behavior; let users hide unused player controls.
+- Add per-playlist refresh schedules, visible refresh phase/byte progress, playlist and Java heap memory estimates, and Stalker portal editing through the existing temporary phone setup session.
+- Add optional WireGuard VPN and custom DNS settings; VPN configuration is encrypted locally and requires the Android consent prompt. DNS applies to app OkHttp requests, not Media3 stream resolution.
+- Deduplicate equivalent movie entries using provider/TMDB identity and preserve compatibility with older playlist caches.
+- Keep the selected update scope surgical: no Sports Hub expansion, full-width previews, downloads manager, Trakt sync, profile PIN, weak-device redesign, sound levelling, or tunneled playback.
 - Prepare Home in stages: show Live TV and saved category shortcuts first, then build full provider-category and movie/series indexes in the background.
 - Make Live TV smart-genre playlists opt-in through the existing Automatic genres setting; default startup skips the smart-genre scan while provider categories stay available.
 - Adapt approved IPVIO updates surgically: guard against incomplete unsized playlists, retry backup servers on 401/403/404, require consent before HTTPS certificate-mismatch fallback to HTTP, and improve `/live/` stream classification. Add private provider categories, optional Media3 stream details, and credential-free per-playlist country/category selection export/import.

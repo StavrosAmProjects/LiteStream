@@ -106,6 +106,9 @@ dependencies {
     // Software audio decoder (AC3/E-AC3/DTS ...) for headphones/Bluetooth, see SoftAudio.kt. GPL-3.0 – the reason the app is GPL-3.0.
     implementation("org.jellyfin.media3:media3-ffmpeg-decoder:1.9.0+1")
 
+    // Optional WireGuard VPN support (Apache-2.0); config stays encrypted with Android Keystore.
+    implementation("com.wireguard.android:tunnel:1.0.20230706")
+
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("io.coil-kt:coil-compose:2.7.0")
 

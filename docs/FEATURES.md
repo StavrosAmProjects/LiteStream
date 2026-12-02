@@ -2,7 +2,7 @@
 
 This is the current product summary for the LiteStream TV fork. The code is derived from [IPVIO Stream](https://github.com/Emrodev/IPVIO-Stream); see the repository README for authorship and upstream credit. Source references use `app/src/main/java/com/ipvio/stream/`.
 
-Reviewed against the feature branch on 23 November 2026. A listed feature means it exists in source; it does not imply every provider or device combination has been tested.
+Reviewed against the feature branch on 2 December 2026. A listed feature means it exists in source; it does not imply every provider or device combination has been tested.
 
 ## TV experience
 
@@ -21,7 +21,8 @@ Reviewed against the feature branch on 23 November 2026. A listed feature means 
 - Per-playlist country/category selections can be exported to or imported from JSON without exporting provider URLs or credentials.
 - Large playlists use resumable downloads, local compressed storage, and language selection when needed.
 - Unsized downloads receive an end-of-file check; Xtream `get.php` lists also receive a best-effort category completeness check when the API is available.
-- Refresh can be scheduled; the app uses its saved playlist between refreshes.
+- Each playlist can follow the general refresh schedule or use its own schedule; background playlist refresh waits until playback is idle.
+- Stalker portals can be edited over a temporary local phone setup session; TV confirmation is required before replacing a saved provider.
 
 ## Movies and series
 
@@ -30,7 +31,10 @@ Reviewed against the feature branch on 23 November 2026. A listed feature means 
 - Grid or cinema-view browsing with filters and title details.
 - Optional title-page stream probing shows detected resolution, HDR, and available audio/subtitle tracks.
 - TMDB/OMDb metadata requires user-supplied keys. Automatic genre scans are off by default; provider categories remain available.
-- HLS, DASH, and common direct stream playback use the existing Media3 player, with audio/subtitle selection, reconnect handling, quality variants, and optional live timeshift.
+- HLS, DASH, and common direct stream playback use the existing Media3 player, with audio/subtitle selection, bounded Live TV reconnect handling, quality variants, and optional live timeshift.
+- Live TV player controls can be hidden per profile. Channel list, guide, and playback settings remain available.
+- An optional WireGuard tunnel and custom DNS resolver are available in Settings. VPN requires Android consent; custom DNS applies to app OkHttp requests, while Media3 streams use system DNS unless routed through VPN.
+- Parsed XMLTV guide data is cached in app cache storage for faster startup; Android may remove it, in which case the guide loads from the provider again.
 
 ## Sports and app setup
 

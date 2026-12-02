@@ -13,6 +13,7 @@ import kotlin.concurrent.thread
 /** A playlist sent from the phone: either an M3U link or Xtream login data. */
 class PhoneInput(val url: String, val host: String, val user: String, val pass: String, val name: String = "") {
     val isXtream get() = host.isNotBlank()
+    val isStalker get() = StalkerLogic.parse(url) != null
 }
 
 /** Pure helper functions (testable, without Android). */
@@ -29,6 +30,11 @@ object PhoneImportLogic {
     fun toInput(f: Map<String, String>): PhoneInput? {
         val url = f["url"].orEmpty().trim()
         val name = f["name"].orEmpty().trim().take(80)
+        val portal = f["portal"].orEmpty().trim()
+        if (portal.isNotEmpty()) {
+            val source = StalkerLogic.source(portal, f["mac"].orEmpty(), f["sn"].orEmpty(), f["id1"].orEmpty(), f["id2"].orEmpty()) ?: return null
+            return PhoneInput(source.encode(), "", "", "", name)
+        }
         if (url.isNotEmpty()) {
             XtreamLogic.fromUrl(url)?.let { acct ->
                 val base = safeHttpBase(acct.base) ?: return null
@@ -70,6 +76,12 @@ object PhoneImportLogic {
 <input id="server" name="host" placeholder="${t("Server-Adresse", "Server address")}" autocapitalize="off" autocomplete="url">
 <input id="username" name="user" placeholder="${t("Benutzername", "Username")}" autocapitalize="off" autocomplete="username">
 <input id="password" name="pass" type="password" placeholder="${t("Passwort", "Password")}" autocomplete="current-password">
+<h2>${t("Oder Stalker-Portal", "Or Stalker portal")}</h2>
+<input name="portal" placeholder="${t("Portal-Adresse", "Portal address")}" autocapitalize="off" autocomplete="url">
+<input name="mac" placeholder="MAC address (00:1A:79:…)" autocapitalize="characters" autocomplete="off">
+<input name="sn" placeholder="Serial number (optional)" autocapitalize="off" autocomplete="off">
+<input name="id1" placeholder="Device ID (optional)" autocapitalize="off" autocomplete="off">
+<input name="id2" placeholder="Device ID 2 (optional)" autocapitalize="off" autocomplete="off">
 <button type="submit">${t("An den Fernseher senden", "Send to TV")}</button></form>
 <h2>Provider text file</h2><p>Copy this example into a text file, replace the values, then import the .txt file on the TV.</p>
 <pre id="provider-example">name=My Provider

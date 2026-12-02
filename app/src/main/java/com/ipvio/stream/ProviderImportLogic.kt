@@ -7,7 +7,7 @@ import java.io.InputStream
 
 data class ProviderImport(val name: String, val input: PhoneInput, val discardOnCancel: Boolean = false) {
     /** A credential-safe server label for previews. */
-    fun serverLabel(): String = if (input.isXtream) input.host else if (input.url.startsWith("file:")) "Local M3U file" else runCatching {
+    fun serverLabel(): String = if (input.isXtream) input.host else if (input.isStalker) StalkerLogic.parse(input.url)?.portal.orEmpty() else if (input.url.startsWith("file:")) "Local M3U file" else runCatching {
         val uri = URI(input.url)
         buildString {
             append(uri.host ?: "Playlist")

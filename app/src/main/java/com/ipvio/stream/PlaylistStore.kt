@@ -158,6 +158,8 @@ object PlaylistStore {
     /** true as soon as download and parsing are done and only saving remains. */
     var downloadDone by mutableStateOf(false)
         private set
+    var refreshingUrl by mutableStateOf<String?>(null)
+        private set
     /** Pending question: which languages should be loaded (very large playlist)? The loading screen then shows the selection. */
     var langAsk by mutableStateOf<LangAsk?>(null)
         private set
@@ -371,6 +373,7 @@ object PlaylistStore {
     }
 
     fun savedUrl(c: Context): String? { ensure(c); return lists.getOrNull(active)?.url }
+    fun allUrls(c: Context): List<String> { ensure(c); return lists.map { it.url } }
 
     /** Xtream address (user and password URL-encoded) or null if a value is missing or invalid. */
     fun xtreamUrl(host: String, user: String, pass: String): String? = PlaylistLogic.xtreamUrl(host, user, pass)
@@ -482,6 +485,7 @@ object PlaylistStore {
         active = previousActive.coerceIn(0, maxOf(lists.size - 1, 0))
         CountryFilterStore.move(c, oldUrl, u)
         PlaylistMode.move(c, oldUrl, u)
+        PlaylistRefresh.move(c, oldUrl, u)
         prefs(c).edit().remove(backupKey(oldUrl)).apply()
         if (backupHosts.isNotEmpty()) setBackups(c, u, backupHosts)
         deleteFiles(c, oldUrl)
@@ -494,6 +498,7 @@ object PlaylistStore {
         ensure(c)
         if (i !in lists.indices) return
         deleteFiles(c, lists[i].url)
+        PlaylistRefresh.clear(c, lists[i].url)
         prefs(c).edit().remove(backupKey(lists[i].url)).apply()
         if (adding == lists[i].url) adding = null
         extras.remove(lists[i].url)
@@ -1013,27 +1018,56 @@ object PlaylistStore {
         switchScope.launch {
             if (i !in lists.indices || loadLock.isLocked) return@launch
             val u = lists[i].url
-            if (i == active) {
-                load(app, u, false, ask = false)
-            } else if (isShown(i)) {
-                if (!loadLock.tryLock()) return@launch
-                try {
+            refreshingUrl = u
+            phase = "Updating ${nameOf(u)} …"
+            bytesRead = 0L; totalBytes = -1L
+            try {
+                if (i == active) {
+                    val ok = load(app, u, false, ask = false)
+                    if (ok && error == null) PlaylistRefresh.markFor(app, u)
+                } else if (isShown(i)) {
+                    if (!loadLock.tryLock()) return@launch
+                    try {
                     job = currentCoroutineContext()[Job]
                     loading = true; error = null; extraError = null; phase = "Updating ${nameOf(u)} …"
                     val updated = withContext(Dispatchers.IO) { loadExtra(app, u, true) }
-                    if (updated != null) { extras[u] = updated; withContext(Dispatchers.Default) { rebuild(app) } }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: OutOfMemoryError) {
-                    extraError = "${nameOf(u)}: $MSG_TOO_BIG"
-                } catch (e: Exception) {
-                    extraError = "${nameOf(u)}: ${PlaylistLogic.friendlyError(e)}"
-                } finally {
-                    loading = false; heavy = false; loadStarted = 0L; job = null
-                    loadLock.unlock()
+                    if (updated != null) {
+                        extras[u] = updated
+                        PlaylistRefresh.markFor(app, u)
+                        withContext(Dispatchers.Default) { rebuild(app) }
+                    }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: OutOfMemoryError) {
+                        extraError = "${nameOf(u)}: $MSG_TOO_BIG"
+                    } catch (e: Exception) {
+                        extraError = "${nameOf(u)}: ${PlaylistLogic.friendlyError(e)}"
+                    } finally {
+                        loading = false; heavy = false; loadStarted = 0L; job = null
+                        loadLock.unlock()
+                    }
+                } else {
+                    if (refreshCacheOnly(app, u)) PlaylistRefresh.markFor(app, u)
                 }
-            } else {
-                refreshCacheOnly(app, u)
+            } finally {
+                refreshingUrl = null
+            }
+        }
+    }
+
+    /** Refresh scheduled non-active playlists when the app is idle. */
+    suspend fun refreshOthersDue(c: Context) {
+        ensure(c)
+        val now = System.currentTimeMillis()
+        val due = lists.mapIndexedNotNull { i, pl ->
+            if (i != active && PlaylistRefreshLogic.otherDue(PlaylistRefresh.get(c, pl.url), PlaylistRefresh.lastFor(c, pl.url), now, General.zone())) i to pl.url else null
+        }
+        for ((i, url) in due) {
+            Calm.await()
+            if (AppNav.playing) return
+            if (refreshCacheOnly(c, url)) {
+                PlaylistRefresh.markFor(c, url)
+                if (isShown(i) && !loadLock.isLocked) runCatching { applyMulti(c) }
             }
         }
     }
@@ -1283,11 +1317,11 @@ object PlaylistStore {
      */
     suspend fun load(
         c: Context, url: String, save: Boolean, skipNetworkWhenCached: Boolean = false,
-        ask: Boolean = true, resumed: Boolean = false
+        ask: Boolean = true, resumed: Boolean = false, background: Boolean = false
     ): Boolean {
         if (!loadLock.tryLock()) return rawChannels.isNotEmpty()
         try {
-            return loadInner(c, url, save, skipNetworkWhenCached, ask, resumed)
+            return loadInner(c, url, save, skipNetworkWhenCached, ask, resumed, background)
         } finally {
             loading = false   // also on cancel: otherwise the loading state (and the screen keep-awake) would stay stuck
             heavy = false
@@ -1299,7 +1333,7 @@ object PlaylistStore {
         }
     }
 
-    private suspend fun loadInner(c: Context, url: String, save: Boolean, skipNetworkWhenCached: Boolean, ask: Boolean, resumed: Boolean): Boolean {
+    private suspend fun loadInner(c: Context, url: String, save: Boolean, skipNetworkWhenCached: Boolean, ask: Boolean, resumed: Boolean, background: Boolean = false): Boolean {
         ensure(c)
         val u = PlaylistLogic.normalizeUrl(url) ?: run { error = "Bitte eine gültige Adresse eingeben (beginnt mit http:// oder https://)."; return false }
         job = currentCoroutineContext()[Job]
@@ -1314,12 +1348,13 @@ object PlaylistStore {
         }
         if (askNext && ask) forceAsk = true
         var usedCache = false
+        val io = if (background) BgWork.io else Dispatchers.IO
         if (rawChannels.isEmpty()) {
-            val r = withContext(Dispatchers.IO) { fromLocal(c, u, allowGz = skipNetworkWhenCached, ask = ask) }
+            val r = withContext(io) { fromLocal(c, u, allowGz = skipNetworkWhenCached, ask = ask) }
             usedCache = r == Local.OK
         }
         // Take further simultaneously shown playlists straight from the cache (fast start)
-        if (usedCache) withContext(Dispatchers.IO) { runCatching { loadExtras(c, network = false) }.onFailure { if (it is CancellationException) throw it } }
+        if (usedCache) withContext(io) { runCatching { loadExtras(c, network = false) }.onFailure { if (it is CancellationException) throw it } }
         if (usedCache && skipNetworkWhenCached) {
             if (save) finishSave(c, u)
             return true
@@ -1328,7 +1363,7 @@ object PlaylistStore {
         val before = sig(primaryItems)
         heavy = true
         if (loadStarted == 0L) loadStarted = System.currentTimeMillis()
-        val ok = withContext(Dispatchers.IO) {
+        val ok = withContext(io) {
             try {
                 val (src, cs) = downloadWithRetry(c, u)
                 val gzTmp = tmp(gzFile(c, u))
@@ -1542,7 +1577,7 @@ object PlaylistStore {
         if (!loadLock.tryLock()) return false
         try {
             job = currentCoroutineContext()[Job]
-            return withContext(Dispatchers.IO) {
+            return withContext(BgWork.io) {
                 try {
                     val (src, cs) = downloadWithRetry(c, u)
                     val gzTmp = tmp(gzFile(c, u))

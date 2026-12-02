@@ -130,7 +130,9 @@ data class Item(
     /** Language according to the provider's tag (abbreviation from [LangTagLogic], "?" = no tag). */
     val lang: String = LangTagLogic.UNKNOWN,
     /** Source with several playlists shown at once: 0 = main playlist, 1 … = further ones (see [MultiLogic]). */
-    val src: Int = 0
+    val src: Int = 0,
+    /** Provider-supplied TMDB identifier used to collapse alternate titles without removing source data. */
+    val tmdb: Int = 0
 ) {
     // Key for the metadata cache: computed once per title instead of anew on every sort comparison.
     // Own field instead of "by lazy": saves two helper objects per title with 100,000+ titles.
@@ -481,7 +483,8 @@ object M3uParser {
                 Kind.MOVIE -> {
                     val year = YEAR.find(e.name)?.groupValues?.get(1)?.toIntOrNull()
                     out.add(Item(e.url.hashCode().toString(), Kind.MOVIE, TitleText.title(clean(e.name)), year, e.url,
-                        attr(e.info, "tvg-logo")?.ifBlank { null }, group, quality = q, lang = kd.lang))
+                        attr(e.info, "tvg-logo")?.ifBlank { null }, group, quality = q, lang = kd.lang,
+                        tmdb = attr(e.info, "tmdb")?.toIntOrNull()?.takeIf { it > 0 } ?: 0))
                 }
                 Kind.LIVE -> {
                     val id = e.url.hashCode().toString()

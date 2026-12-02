@@ -519,6 +519,10 @@ private fun GeneralPage(ctx: Context) {
             if (act != null) MobilePrefs.set(act, it)
         }
     }
+
+    SectionTitle("Network")
+    DnsSection(ctx)
+    VpnSection(ctx)
 }
 
 internal fun canStartFromBoot(ctx: Context): Boolean =
@@ -1198,6 +1202,14 @@ private fun LanguageFilterSection(ctx: Context) {
     Hint("Blende Sprachen aus, die du nicht brauchst – sie verschwinden dann überall: Startseite, Filme, Serien, Live-TV und Suche. Erkannt wird die Kennzeichnung deines Anbieters (z. B. „DE |“, „[TR]“, „GERMAN“). Das ist bei IPTV-Anbietern die Sprache der Tonspur, nicht das Herkunftsland des Films.")
     if (list.isEmpty()) { Hint("Noch keine Playlist geladen."); return }
     Hint("Ausgeblendete Sprachen werden gar nicht erst geladen. Das spart viel Arbeitsspeicher und macht große Playlists schneller.")
+    val runtime = Runtime.getRuntime()
+    val usedHeap = runtime.totalMemory() - runtime.freeMemory()
+    val estimate = LoadLogic.estimate(PlaylistStore.langBytes, hidden)
+    fun mb(bytes: Long) = String.format(java.util.Locale.ROOT, "%.1f", bytes / 1_048_576.0)
+    Text(
+        "Estimated playlist memory: ${mb(estimate)} MB of ${mb(PlaylistStore.budget())} MB budget · Java heap used: ${mb(usedHeap)} MB / ${mb(runtime.maxMemory())} MB",
+        color = Muted, fontSize = 13.sp
+    )
     if (PlaylistStore.loading) {
         val t = PlaylistStore.totalBytes
         val pct = if (t > 0) "  " + (PlaylistStore.bytesRead * 100 / t).coerceIn(0, 100) + " %" else ""
@@ -1253,9 +1265,9 @@ private fun LivePage(ctx: Context) {
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         PillButton("Speichern & laden", light = true) {
             Xmltv.setCustom(ctx, url)
-            Xmltv.start(ctx, PlaylistStore.epgUrls, PlaylistStore.channels)
+            Xmltv.start(ctx, PlaylistStore.epgUrls, PlaylistStore.channels, force = true)
         }
-        PillButton("Neu laden") { Xmltv.start(ctx, PlaylistStore.epgUrls, PlaylistStore.channels) }
+        PillButton("Neu laden") { Xmltv.start(ctx, PlaylistStore.epgUrls, PlaylistStore.channels, force = true) }
     }
     Spacer(Modifier.height(4.dp))
     Text("Favoriten: ${Library.favs.size} Sender · ${CatFavs.list.size} Kategorien", color = Color.White, fontSize = 17.sp)
@@ -1264,6 +1276,7 @@ private fun LivePage(ctx: Context) {
     CatchupSection()
     LiveBufferSection(ctx)
     ReminderSettingsSection(ctx)
+    PlayerButtonsSection(ctx)
 }
 
 @Composable
@@ -1275,6 +1288,8 @@ private fun PlaylistPage(ctx: Context, onAdd: () -> Unit, reload: () -> Unit, on
     var customizeItems by remember { mutableStateOf<List<Item>?>(null) }
     // Editing the backup servers of an Xtream playlist
     var editingB by remember { mutableIntStateOf(-1) }
+    var refreshEditingUrl by remember { mutableStateOf<String?>(null) }
+    var refreshRevision by remember { mutableIntStateOf(0) }
     var backups by remember { mutableStateOf(backupList(emptyList())) }
     var backupErr by remember { mutableStateOf<String?>(null) }
     var selectionTransferUrl by remember { mutableStateOf<String?>(null) }
@@ -1339,6 +1354,53 @@ private fun PlaylistPage(ctx: Context, onAdd: () -> Unit, reload: () -> Unit, on
                 }
                 SmallPill("Update") { PlaylistStore.refreshAsync(ctx, i) }
             }
+            if (PlaylistStore.refreshingUrl == pl.url) {
+                val total = PlaylistStore.totalBytes
+                val progress = if (total > 0) " · ${PlaylistStore.bytesRead / 1_048_576} / ${total / 1_048_576} MB (${(PlaylistStore.bytesRead * 100 / total).coerceIn(0, 100)}%)" else ""
+                Text((PlaylistStore.phase.ifBlank { "Updating playlist…" }) + progress, color = Accent2, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SmallPill(if (refreshEditingUrl == pl.url) "Close refresh settings" else "Refresh settings") {
+                    refreshEditingUrl = if (refreshEditingUrl == pl.url) null else pl.url
+                }
+            }
+            if (refreshEditingUrl == pl.url) {
+                val spec = remember(pl.url, refreshRevision) { PlaylistRefresh.get(ctx, pl.url) }
+                val refreshModes = listOf("Use general setting", "At startup", "Every few hours", "Daily", "Weekly", "Manual only")
+                SelectRow("Refresh this playlist", refreshModes[spec.mode + 1], refreshModes, spec.mode + 1) { selected ->
+                    PlaylistRefresh.set(ctx, pl.url, spec.copy(mode = selected - 1))
+                    Updater.apply(ctx); refreshRevision++
+                }
+                val changed = remember(pl.url, refreshRevision) { PlaylistRefresh.get(ctx, pl.url) }
+                if (changed.mode == 1) {
+                    val ivs = listOf(3, 6, 12, 24, 48)
+                    SelectRow("Interval", "Every ${changed.intervalH} hours", ivs.map { "Every $it hours" }, ivs.indexOf(changed.intervalH).coerceAtLeast(0)) {
+                        PlaylistRefresh.set(ctx, pl.url, changed.copy(intervalH = ivs[it])); refreshRevision++
+                    }
+                }
+                if (changed.mode == 2 || changed.mode == 3) {
+                    if (changed.mode == 3) {
+                        val days = listOf(java.util.Calendar.MONDAY, java.util.Calendar.TUESDAY, java.util.Calendar.WEDNESDAY, java.util.Calendar.THURSDAY, java.util.Calendar.FRIDAY, java.util.Calendar.SATURDAY, java.util.Calendar.SUNDAY)
+                        val dayNames = listOf("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+                        SelectRow("Day", dayNames[days.indexOf(changed.dow).coerceAtLeast(0)], dayNames, days.indexOf(changed.dow).coerceAtLeast(0)) {
+                            PlaylistRefresh.set(ctx, pl.url, changed.copy(dow = days[it])); refreshRevision++
+                        }
+                    }
+                    val hours = (0..23).map { String.format("%02d", it) }
+                    val minutes = listOf(0, 15, 30, 45)
+                    SelectRow("Hour", hours[changed.hour], hours, changed.hour) {
+                        PlaylistRefresh.set(ctx, pl.url, changed.copy(hour = it)); refreshRevision++
+                    }
+                    SelectRow("Minute", String.format("%02d", changed.minute), minutes.map { String.format("%02d", it) }, minutes.indexOf(changed.minute).coerceAtLeast(0)) {
+                        PlaylistRefresh.set(ctx, pl.url, changed.copy(minute = minutes[it])); refreshRevision++
+                    }
+                }
+                val last = PlaylistRefresh.lastFor(ctx, pl.url)
+                Text("Last updated: " + if (last > 0) dayLabel(last / 1000) + " " + hhmm(last / 1000) else "never", color = Muted, fontSize = 14.sp)
+                SettingsLogic.nextDue(PlaylistRefresh.effective(ctx, pl.url), last, System.currentTimeMillis(), General.zone())?.let {
+                    Text("Next update: ${dayLabel(it / 1000)} ${hhmm(it / 1000)}", color = Accent2, fontSize = 14.sp)
+                }
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (!isActive) {
                     SmallPill("Make main") { PlaylistStore.switchAsync(ctx, i) }
@@ -1376,7 +1438,7 @@ private fun PlaylistPage(ctx: Context, onAdd: () -> Unit, reload: () -> Unit, on
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (StalkerLogic.parse(pl.url) == null) SmallPill("Edit on phone") { onEditProvider(i) }
+                SmallPill("Edit on phone") { onEditProvider(i) }
                 if (XtreamLogic.fromUrl(pl.url) != null) SmallPill("Backup servers") {
                     backups = backupList(PlaylistStore.backups(ctx, pl.url)); editingB = i; backupErr = null
                 }

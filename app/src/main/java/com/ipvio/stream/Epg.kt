@@ -71,8 +71,11 @@ object Xmltv {
     var logoRevision by mutableIntStateOf(0)
         private set
     private val client = Net.withTimeouts(20, 180)
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + BgWork.io + BgWork.guard)
     private var job: Job? = null
+    @Volatile private var memKey = 0L
+    @Volatile private var memSig = 0L
+    @Volatile private var memAt = 0L
 
     private fun prefs(c: Context) = c.getSharedPreferences("ipvio_epg", Context.MODE_PRIVATE)
     fun customUrl(c: Context): String = prefs(c).getString("custom", "") ?: ""
@@ -88,15 +91,43 @@ object Xmltv {
      * equal titles only once. If memory gets tight, parsing stops and keeps what has been read so far.
      */
     /** [delayMs]: at app start the guide waits a little so the home screen and the playlist get the CPU first. */
-    fun start(c: Context, urls: List<String>, items: List<Item>, delayMs: Long = 0L) {
+    fun start(c: Context, urls: List<String>, items: List<Item>, delayMs: Long = 0L, force: Boolean = false) {
         val all = (urls + listOf(customUrl(c))).filter { it.startsWith("http") }.distinct()
         if (all.isEmpty()) { status = "Keine EPG-Adresse gefunden"; return }
-        val wanted = items.filter { it.kind == Kind.LIVE }.mapNotNull { it.tvgId?.lowercase() }.toSet()
+        val live = items.filter { it.kind == Kind.LIVE }
+        val wanted = live.mapNotNull { it.tvgId?.lowercase() }.toSet()
         if (wanted.isEmpty()) { status = "Playlist enthält keine Sender-IDs (tvg-id)"; return }
+        val app = c.applicationContext
+        val uk = EpgCacheLogic.urlsKey(all)
+        val sig = EpgCacheLogic.channelSig(live.map { "${it.id}\u0001${it.title}\u0001${it.tvgId?.lowercase().orEmpty()}\u0001${it.lang}" })
+        val file = java.io.File(app.cacheDir, EpgCacheLogic.FILE)
         job?.cancel()
         job = scope.launch {
             if (delayMs > 0) kotlinx.coroutines.delay(delayMs)
-            status = "Wird geladen …"
+            val inMemory = memKey == uk && progs.isNotEmpty()
+            val header = when {
+                force -> null
+                inMemory -> Triple(memKey, memSig, memAt)
+                file.length() !in 1..EpgCacheLogic.MAX_FILE_BYTES -> null
+                else -> runCatching { file.inputStream().buffered(4096).use(EpgCacheLogic::readHeader) }.getOrNull()
+            }
+            val use = EpgCacheLogic.decide(header, uk, sig, System.currentTimeMillis(), force)
+            if (use != EpgCacheLogic.Use.NETWORK && !inMemory) {
+                val cached = runCatching {
+                    if (file.length() !in 1..EpgCacheLogic.MAX_FILE_BYTES) null
+                    else file.inputStream().buffered(1 shl 16).use { EpgCacheLogic.read(it) { Mem.heapTight(0.70) } }
+                }.getOrNull()
+                if (cached != null && cached.urlsKey == uk && cached.progs.isNotEmpty()) {
+                    progs.clear(); progs.putAll(cached.progs)
+                    channelCount = progs.size
+                    truncated = cached.truncated
+                    memKey = uk; memSig = cached.channelSig; memAt = cached.savedAt
+                    status = if (cached.truncated) "Guide cache loaded (limited by memory)" else "Guide cache loaded"
+                    if (use == EpgCacheLogic.Use.ONLY_CACHE && cached.channelSig == sig) return@launch
+                } else if (use == EpgCacheLogic.Use.ONLY_CACHE) runCatching { file.delete() }
+            } else if (use == EpgCacheLogic.Use.ONLY_CACHE) return@launch
+            if (!force && progs.isNotEmpty()) Calm.await()
+            if (progs.isEmpty()) status = "Wird geladen …"
             val map = HashMap<String, MutableList<EpgEntry>>()
             val logoMap = HashMap<String, String>()
             var err: String? = null
@@ -112,15 +143,28 @@ object Xmltv {
             for (u in all) {
                 try { parse(u, wanted, map, past, logoMap) } catch (e: Exception) { err = if (e is PlaylistError) e.message else e.javaClass.simpleName }
             }
-            progs.clear()
-            for ((k, v) in map) progs[k] = v.sortedBy { it.start }
-            logos.clear()
-            logos.putAll(logoMap)
-            logoRevision++
+            if (map.isEmpty() && progs.isNotEmpty() && memKey == uk) {
+                status = "Guide refresh failed; saved guide kept (${err ?: "empty response"})"
+                return@launch
+            }
+            val sorted = map.mapValues { (_, entries) -> entries.sortedBy { it.start } }
+            progs.clear(); progs.putAll(sorted)
+            logos.clear(); logos.putAll(logoMap); logoRevision++
             channelCount = progs.size
             status = if (progs.isEmpty()) "Keine Programmdaten erhalten (${err ?: "leer"})"
             else if (truncated) "Geladen: ${progs.size} Sender mit Programm (gekürzt, Speicher knapp)"
             else "Geladen: ${progs.size} Sender mit Programm"
+            if (sorted.isNotEmpty()) {
+                val now = System.currentTimeMillis()
+                memKey = uk; memSig = sig; memAt = now
+                runCatching {
+                    val tmp = java.io.File(app.cacheDir, EpgCacheLogic.FILE + ".tmp")
+                    tmp.outputStream().buffered(1 shl 16).use {
+                        EpgCacheLogic.write(it, EpgCacheLogic.Data(uk, sig, now, sorted, emptyMap(), emptyMap(), truncated))
+                    }
+                    if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) }
+                }.onFailure { runCatching { java.io.File(app.cacheDir, EpgCacheLogic.FILE + ".tmp").delete() } }
+            }
         }
     }
 

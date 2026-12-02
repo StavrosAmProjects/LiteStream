@@ -94,6 +94,9 @@ object XtreamLogic {
         val sb = StringBuilder(160).append("#EXTINF:-1")
         attr(f["stream_icon"]).takeIf { it.startsWith("http") }?.let { sb.append(" tvg-logo=\"").append(it).append('"') }
         sb.append(" group-title=\"").append(attr(group(f, cats))).append('"')
+        (f["tmdb"] ?: f["tmdb_id"])?.trim()?.toIntOrNull()?.takeIf { it > 0 }?.let {
+            sb.append(" tmdb=\"").append(it).append('"')
+        }
         return sb.append(',').append(n).append('\n').append(movieUrl(a, id, f["container_extension"])).toString()
     }
 

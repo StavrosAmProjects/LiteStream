@@ -565,7 +565,7 @@ private fun ProviderConfirmDialog(
                 Text(Lang.tr("Server") + ":", color = Muted, fontSize = 17.sp)
                 Text(imported.serverLabel(), color = Muted, fontSize = 17.sp, raw = true)
             }
-            Text(if (imported.input.isXtream) "Xtream-Zugangsdaten · Passwort verborgen" else "M3U-Adresse · Zugangsdaten verborgen", color = Muted, fontSize = 16.sp)
+            Text(when { imported.input.isStalker -> "Stalker portal · device details hidden"; imported.input.isXtream -> "Xtream credentials · password hidden"; else -> "M3U address · credentials hidden" }, color = Muted, fontSize = 16.sp)
             error?.let { Text(it, color = DS.Danger, fontSize = 14.sp) }
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 FocusButton("Abbrechen", compact = true, onClick = onCancel)

@@ -34,6 +34,11 @@ import coil.ImageLoader
 import coil.memory.MemoryCache
 
 class MainActivity : ComponentActivity() {
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        if (event.action == android.view.KeyEvent.ACTION_DOWN) Calm.onKey()
+        return super.dispatchKeyEvent(event)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // Load settings early so colors and size are right in the very first frame.
@@ -43,6 +48,7 @@ class MainActivity : ComponentActivity() {
         val pick = Profiles.needsPicker(this)
         if (!pick) AppSettings.init(this)
         General.init(this)
+        AppDns.init(this)
         Boomer.init(this)
         HomeLayout.init(this); HomeCountryShortcuts.init(this); CountryBrowseOrder.init(this); BoomerLayout.init(this)
         SidebarPrefs.init(this)
@@ -162,7 +168,7 @@ fun App(pick: Boolean = false) {
         var picked by remember { mutableStateOf(!pick) }
         if (!picked) ProfilePicker { id -> Profiles.select(c, id); AppSettings.init(c); Parental.init(c); LangFilter.init(c); Boomer.init(c); HomeLayout.init(c); HomeCountryShortcuts.init(c); CountryBrowseOrder.init(c); BoomerLayout.init(c); picked = true }
         else {
-            LaunchedEffect(Unit) { delay(10_000); runCatching { SportAlerts.run(c.applicationContext) } }   // after the start: the playlist and the home screen come first
+            LaunchedEffect(Unit) { delay(10_000); Calm.await(); runCatching { SportAlerts.run(c.applicationContext) } }   // after the start and a quiet remote moment
             Box(Modifier.fillMaxSize()) { AppContent(); SportAlertHost() }
         }
         // New version available: dialog with one button (above every screen)
@@ -224,6 +230,7 @@ private fun AppContent() {
     // New app version on GitHub? Check silently once a day; a find appears in the bell at the top right.
     LaunchedEffect(Unit) {
         delay(3_000)   // only after the start, the playlist takes priority
+        Calm.await()
         runCatching { AppUpdate.startCheck(ctx) }
     }
 
@@ -232,11 +239,14 @@ private fun AppContent() {
         if (resumeAdd) return@LaunchedEffect
         PlaylistStore.savedUrl(ctx)?.let { u ->
             val alreadyLoaded = PlaylistStore.shownUrl == u && PlaylistStore.channels.isNotEmpty()
-            val skip = !SettingsLogic.refreshDue(General.plan(), General.lastRefresh, System.currentTimeMillis(), General.zone())
+            val skip = !SettingsLogic.refreshDue(PlaylistRefresh.effective(ctx, u), PlaylistRefresh.lastFor(ctx, u), System.currentTimeMillis(), General.zone())
             if (!alreadyLoaded || !skip) {
                 val ok = PlaylistStore.load(ctx, u, false, skip)
-                if (ok && !skip) General.markRefreshed(ctx)
+                if (ok && !skip) PlaylistRefresh.markFor(ctx, u)
             }
+            delay(20_000)
+            Calm.await()
+            runCatching { PlaylistStore.refreshOthersDue(ctx) }
         }
     }
 
@@ -273,7 +283,7 @@ private fun AppContent() {
     // Do not fall into the screensaver while downloading and parsing the playlist
     KeepScreenOn("playlist", PlaylistStore.loading)
     // Genre detection in the background; restarts cleanly with every new list (reload, language filter, parental control)
-    LaunchedEffect(all) { kotlinx.coroutines.delay(8_000); if (!DemoMode.active && AppSettings.ipvioFilter) Classifier.restart(ctx, all) }   // automatic genres are opt-in; don't scan every title otherwise
+    LaunchedEffect(all) { kotlinx.coroutines.delay(8_000); Calm.await(); if (!DemoMode.active && AppSettings.ipvioFilter) Classifier.restart(ctx, all) }   // automatic genres are opt-in; don't scan every title otherwise
 
     fun start(item: Item, title: String, url: String, startMs: Long = 0L) {
         if (DemoMode.active) return   // sample entries have no stream address

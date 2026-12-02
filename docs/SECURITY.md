@@ -14,6 +14,7 @@ It has no accounts and no backend of its own. It does open network connections i
 - **Local Wi-Fi:** the phone-remote pages and the Wi-Fi transfer. The TV app runs a small HTTP server on ports 8765–8775 (`PhoneImport.kt:195`).
 - **Playlist providers entered by the user:** Xtream Codes, M3U (URL or file) and Stalker/Ministra portals.
 - **Optional metadata services with user-supplied keys:** TMDB and OMDb. TheIntroDB needs no key.
+- **Optional networking settings:** custom DNS for OkHttp requests and WireGuard VPN using a configuration supplied by the user. The VPN is off until the user connects and grants Android consent.
 - **GitHub Releases:** LiteStream's in-app update feed is not configured yet; a separate workflow checks upstream `main` for reviewed source updates.
 
 ## 2. Reporting
@@ -40,6 +41,8 @@ The repository does not document a vulnerability reporting channel. This remains
 | 14 | Licence terms of TMDB and IMDb data | open | Unverified; to be documented only | PENDING | audit section 8 |
 | 15 | No documented vulnerability reporting channel | open | No `SECURITY.md` in the repository root (audit section 6) | maintainer decision | repository root |
 | 16 | Xtream backup servers receive the playlist's username and password | open (by design) | Credentials go only to addresses the user entered for that playlist (`HostFailoverLogic.pickGroup`). A backup entered without a scheme becomes `http://`, so with an `https` main server the credentials go over plain HTTP | T-009 follow-up (UI hint, decision pending) | `HostFailover.kt`, `PlaylistStore.kt` |
+| 17 | Custom DNS sends queried host names to the selected resolver | accepted by user choice | Optional. Supports IP DNS or HTTPS DNS endpoints, limits the list to three resolvers, caches answers briefly, and falls back to system DNS on resolver failure. Applies to shared OkHttp requests only, not Media3's stream resolver | T-071 | `DnsLogic.kt`, `AppDns.kt` |
+| 18 | WireGuard profile contains a private key | mitigated | VPN is optional and user-started. Config is capped at 16 KiB, parsed by WireGuard, encrypted through `Secrets`, and refused if encryption is unavailable. It is not included in app backup. No automatic start or kill switch. Device/Fire TV behavior remains unverified | T-071 | `VpnLogic.kt`, `AppVpn.kt`, `VpnSettings.kt` |
 
 ## 4. Follow-ups found in T-002 (not in the audit)
 

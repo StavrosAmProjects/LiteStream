@@ -1,4 +1,8 @@
-Last update: 2026-11-23. Read `AGENTS.md` first, then this file.
+Last update: 2026-12-02. Read `AGENTS.md` first, then this file.
+
+## Current task
+
+T-071 (2 Dec 2026): Applied the maintainer-selected ten IPVIO `main` updates on `codex/litestream-update-2026-11`: lower-priority/idle-aware background work, quicker Live TV category focus and cached playlist switching, XMLTV cache, bounded live reconnect, player-button preferences, per-playlist refresh plans, phone Stalker edits, duplicate VOD cleanup with old-cache compatibility, refresh/memory details, optional WireGuard and custom DNS. The seven rejected groups remain out. Prior T-068/T-069/T-070 work stays included. `git diff --check` passes; JVM tests, Gradle build, and device checks were not run. See `docs/tasks/T-071-selected-ipvio-main-updates.md` for the precise manual checks and risks. Existing user edits to `HomeLayout.kt` and untracked `AGENTS.md` are preserved.
 
 ## Current task
 
@@ -150,4 +154,4 @@ Playlist mode switch fix (see Completed steps, 12 Nov 2026): implemented, **open
 
 ## Next step
 
-T-059 is committed and pushed on `codex/litestream-tv-fork`; debug APK built and installed/launched on the phone. Next: run JVM tests and check the playlist, focus, import, and logo flows on Android TV using `docs/tasks/T-059-playlist-management-and-selection.md`. Older IPVIO handoff entries below are historical and not current fork branch status.
+Build and run JVM tests on the maintainer's Mac, then install on Android TV/phone and follow T-071's manual validation. Older IPVIO handoff entries below are historical and not current update-branch status.

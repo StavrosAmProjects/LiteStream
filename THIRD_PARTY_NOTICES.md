@@ -9,6 +9,7 @@ LiteStream TV is derived from IPVIO Stream. The retained IPVIO source and this f
 | AndroidX Activity Compose | 1.13.0 | App | Apache License 2.0 |
 | Jetpack Compose UI/Foundation | Compose BOM 2026.09.00 | App | Apache License 2.0 |
 | AndroidX Media3 ExoPlayer, HLS, DASH, UI | 1.11.1 | App | Apache License 2.0 |
+| WireGuard Android tunnel (`com.wireguard.android:tunnel`) | 1.0.20230706 | Optional VPN | Apache License 2.0 |
 | Jellyfin Media3 FFmpeg decoder (`org.jellyfin.media3:media3-ffmpeg-decoder`) | 1.9.0+1 | App | GNU GPL v3.0 (Maven metadata) |
 | OkHttp (`com.squareup.okhttp3:okhttp`) | 4.12.0 | App | Apache License 2.0 |
 | Coil Compose (`io.coil-kt:coil-compose`) | 2.7.0 | App | Apache License 2.0 |
@@ -26,6 +27,7 @@ License references checked for this direct inventory:
 
 - [AndroidX license](https://github.com/androidx/androidx/blob/androidx-main/LICENSE)
 - [Media3 license](https://github.com/androidx/media/blob/release/LICENSE)
+- [WireGuard Android tunnel license](https://github.com/WireGuard/wireguard-android/blob/master/LICENSE)
 - [Jellyfin decoder Maven metadata](https://central.sonatype.com/artifact/org.jellyfin.media3/media3-ffmpeg-decoder/1.9.0%2B1) and [source license](https://github.com/jellyfin/jellyfin-androidx-media/blob/master/LICENSE)
 - [OkHttp 4.12.0 license](https://github.com/square/okhttp/blob/parent-4.12.0/LICENSE.txt)
 - [Coil 2.7.0 license](https://github.com/coil-kt/coil/blob/2.7.0/LICENSE.txt)

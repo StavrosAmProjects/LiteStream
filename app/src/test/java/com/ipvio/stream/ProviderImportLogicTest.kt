@@ -37,6 +37,15 @@ class ProviderImportLogicTest {
         assertEquals("list.example", m3u.serverLabel())
     }
 
+    @Test fun parsesStalkerPhoneDetails() {
+        val result = PhoneImportLogic.toInput(mapOf("name" to "Portal", "portal" to "portal.example/c/", "mac" to "00-1a-79-12-34-56", "sn" to "ABC123"))!!
+        val source = StalkerLogic.parse(result.url)!!
+        assertTrue(result.isStalker)
+        assertEquals("00:1A:79:12:34:56", source.mac)
+        assertEquals("ABC123", source.sn)
+        assertEquals("portal.example/c/", source.portal.removePrefix("http://"))
+    }
+
     @Test fun rejectsMalformedAndOversizedInput() {
         assertNull(ProviderImportLogic.parse("name=Provider\nserver=not a URL\nusername=u\npassword=p"))
         assertNull(ProviderImportLogic.parse("x".repeat(ProviderImportLogic.MAX_BYTES + 1)))

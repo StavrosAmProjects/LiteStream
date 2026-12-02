@@ -8,13 +8,13 @@ import java.io.OutputStream
 
 /**
  * Binary cache of the playlist (without Android, testable).
- * Version 5: contains only the shown languages (large providers: 800,000 entries → e.g. 120,000) and in the head
+ * Version 6: stores provider TMDB ids. Version 5 contains only the shown languages (large providers: 800,000 entries → e.g. 120,000) and in the head
  * the count and amount of data per language of the whole list as well as the languages hidden at that time.
  * The whole list is additionally stored compressed on the device (pl_*.m3u.gz); with a different language selection it is parsed again from it.
  * Version 4 (whole list, language at the front of each entry) and 3 (without language) are still read.
  */
 object PlaylistCacheIO {
-    const val VERSION = 5
+    const val VERSION = 6
     private const val MAX_STR = 1 shl 20      // 1 MB per text: anything larger can only be a corrupt file
     private const val MAX_COUNT = 2_000_000
 
@@ -57,7 +57,7 @@ object PlaylistCacheIO {
 
     private fun DataInputStream.head(url: String): Head? {
         val version = readInt()
-        if (version !in 3..5) return null
+        if (version !in 3..6) return null
         if (str() != url.trim()) return null
         val ne = count()
         val epg = ArrayList<String>(ne)
@@ -144,6 +144,7 @@ object PlaylistCacheIO {
             writeInt(e.variants.size)
             for (v in e.variants) { str(v.url); str(v.label); str(v.quality); str(v.lang) }
         }
+        writeInt(i.tmdb)
     }
 
     /** Reads an entry; hidden languages return null (they are counted anyway). */
@@ -153,7 +154,7 @@ object PlaylistCacheIO {
         var lang: String? = if (version >= 4) pool.of(str() ?: LangTagLogic.UNKNOWN) else null
         if (lang != null) {
             counts[lang] = (counts[lang] ?: 0) + 1
-            if (LangTagLogic.hides(hidden, lang, kind)) { skipItemRest(); return null }
+            if (LangTagLogic.hides(hidden, lang, kind)) { skipItemRest(version); return null }
         }
         // Older caches: titles still with "&amp;" or "|EN|" – clean up while reading (fast, mostly unchanged)
         val rawTitle = str() ?: ""
@@ -179,6 +180,7 @@ object PlaylistCacheIO {
             }
             eps.add(Episode(season, num, et, eu, if (vars.size > 1) vars else emptyList(), eq))
         }
+        val tmdb = if (version >= 6) readInt() else 0
         if (lang == null) {
             lang = pool.of(LangTagLogic.of(group, rawTitle, kind == Kind.LIVE))
             counts[lang] = (counts[lang] ?: 0) + 1
@@ -186,11 +188,11 @@ object PlaylistCacheIO {
         }
         return Item(
             id = id, kind = kind, title = title, year = if (y < 0) null else y, url = url, logo = logo,
-            group = group, episodes = EpisodeTable.of(eps, pool), quality = quality, tvgId = tvg, lang = lang
+            group = group, episodes = EpisodeTable.of(eps, pool), quality = quality, tvgId = tvg, lang = lang, tmdb = tmdb
         )
     }
 
-    private fun DataInputStream.skipItemRest() {
+    private fun DataInputStream.skipItemRest(version: Int) {
         skipStr(); readInt(); skipStr(); skipStr(); skipStr(); skipStr(); skipStr()   // title, year, URL, logo, category, quality, tvg-id
         val n = count()
         for (k in 0 until n) {
@@ -198,5 +200,6 @@ object PlaylistCacheIO {
             val vc = count()
             for (j in 0 until vc) { skipStr(); skipStr(); skipStr(); skipStr() }
         }
+        if (version >= 6) readInt()
     }
 }

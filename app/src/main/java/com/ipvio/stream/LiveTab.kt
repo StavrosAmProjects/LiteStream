@@ -51,6 +51,9 @@ object ZapContext {
     var key: String? = null
 }
 
+/** Time focus must rest on a category before the TV channel column is rebuilt. */
+private const val CATEGORY_DWELL_MS = 220L
+
 /** Remembers the last chosen category / list in Live TV (also across a restart). */
 object LiveMemory {
     @Volatile private var privateSel: String? = null
@@ -108,6 +111,8 @@ private fun FocusedNowPanel(focused: State<Item?>, fallback: Item?, compact: Boo
 @Composable
 fun LiveTab(liveAll: List<Item>, groupsAll: Map<String, List<Item>>, favsAll: List<Item>, onOpen: (Item) -> Unit, onPlayNow: (Item) -> Unit = onOpen, onEditPlaylist: (Int) -> Unit = {}) {
     val ctx = LocalContext.current
+    val config = LocalConfiguration.current
+    val phoneUi = config.screenWidthDp < 900 || config.screenHeightDp > config.screenWidthDp
     // Several playlists: switch source with one press (All → Playlist 1 → Playlist 2 → …)
     val srcNames = PlaylistStore.sourceNames
     var plOpen by remember { mutableStateOf(false) }
@@ -152,6 +157,18 @@ fun LiveTab(liveAll: List<Item>, groupsAll: Map<String, List<Item>>, favsAll: Li
     // The tab opens on "Start" (home), except when coming back from a stream: then the last category with its channel list.
     // LastFocus.pending is set exactly in that case (MainActivity, back from the player).
     var sel by remember { mutableStateOf(if (LastFocus.pending != null) LiveMemory.sel(ctx) ?: "HOME" else "HOME") }
+    var hot by remember { mutableStateOf(sel) }
+    LaunchedEffect(sel) { if (hot != sel) hot = sel }
+    LaunchedEffect(hot) {
+        val target = hot
+        if (!phoneUi && target != sel) {
+            kotlinx.coroutines.delay(CATEGORY_DWELL_MS)
+            if (hot == target) {
+                sel = target
+                LiveMemory.setSel(ctx, target)
+            }
+        }
+    }
     HiddenCats.init(ctx)
     CatOrder.init(ctx)
     // Channel name search ("SEARCH" entry): text is kept while the tab is open
@@ -251,6 +268,16 @@ fun LiveTab(liveAll: List<Item>, groupsAll: Map<String, List<Item>>, favsAll: Li
     // scrolled from another category; then scroll to the top first and focus it once it is laid out.
     fun enterChannels() {
         inChannels = true
+        if (!phoneUi && sel != hot) {
+            sel = hot
+            LiveMemory.setSel(ctx, hot)
+            plScope.launch {
+                kotlinx.coroutines.delay(40)
+                runCatching { chanState.scrollToItem(0) }
+                repeat(15) { kotlinx.coroutines.delay(30); if (focusOk(firstChan)) return@launch }
+            }
+            return
+        }
         if (focusOk(firstChan)) return
         plScope.launch {
             runCatching { chanState.scrollToItem(0) }
@@ -259,6 +286,7 @@ fun LiveTab(liveAll: List<Item>, groupsAll: Map<String, List<Item>>, favsAll: Li
     }
     fun tapCategory(name: String) {
         if (name == "COUNTRIES") { countryBrowse = true; return }
+        hot = name
         phoneCountry = null
         phoneGroup = null
         if (name == sel) { enterChannels(); return }
@@ -275,7 +303,7 @@ fun LiveTab(liveAll: List<Item>, groupsAll: Map<String, List<Item>>, favsAll: Li
     // The chosen row may be scrolled out of the category column: bring it into view first. False = let the default handle it.
     fun backToCategory(): Boolean {
         inChannels = false
-        val idx = names.indexOf(sel)
+        val idx = names.indexOf(hot)
         if (idx < 0) return false
         if (catState.layoutInfo.visibleItemsInfo.any { it.index == idx } && focusOk(ContentFocus.req)) return true
         plScope.launch {
@@ -315,8 +343,6 @@ fun LiveTab(liveAll: List<Item>, groupsAll: Map<String, List<Item>>, favsAll: Li
     // Round 17b: the selected channel determines the background and the big display on the right ("What is on now")
     // Kept as State and read only in FocusedBackdrop / FocusedNowPanel (see there)
     val focusedState = remember { mutableStateOf<Item?>(null) }
-    val config = LocalConfiguration.current
-    val phoneUi = config.screenWidthDp < 900 || config.screenHeightDp > config.screenWidthDp
     val flagChannel = lastChannel ?: focusedState.value ?: list.firstOrNull()
     fun saveMovedChannel(item: Item, delta: Int) {
         manualOrder = LiveChannelOrderLogic.move(liveAll, manualOrder, LiveChannelOrderLogic.key(item), delta)
@@ -380,9 +406,9 @@ fun LiveTab(liveAll: List<Item>, groupsAll: Map<String, List<Item>>, favsAll: Li
                     }
                     if (n == "SEARCH") {
                         CatRow(
-                            Lang.tr("Sender suchen") + if (query.isNotBlank()) ": $query" else "", -1, sel == "SEARCH",
-                            if (sel == "SEARCH") Modifier.focusRequester(ContentFocus.req) else Modifier,
-                            onFocus = { sel = "SEARCH" },
+                            Lang.tr("Sender suchen") + if (query.isNotBlank()) ": $query" else "", -1, hot == "SEARCH",
+                            if (hot == "SEARCH") Modifier.focusRequester(ContentFocus.req) else Modifier,
+                            onFocus = { hot = "SEARCH"; sel = "SEARCH" },
                             onRight = { runCatching { kbFirst.requestFocus() } },
                             onFav = {}, icon = AIcon.Edit, raw = true
                         ) { runCatching { kbFirst.requestFocus() } }
@@ -488,8 +514,8 @@ fun LiveTab(liveAll: List<Item>, groupsAll: Map<String, List<Item>>, favsAll: Li
                     val plainCat = ml == null && n != FAV_CAT && n != "ALL" && n != "REC" && n != "HOME" && !LiveGenre.isGenreKey(n) && groups.containsKey(n)
                     Box {
                         CatRow(
-                            label, count, n == sel,
-                            (if (n == sel) Modifier.focusRequester(ContentFocus.req) else Modifier).then(
+                            label, count, n == hot,
+                            (if (n == hot) Modifier.focusRequester(ContentFocus.req) else Modifier).then(
                                 if (plainCat && floatingCat == n) Modifier.onPreviewKeyEvent { k ->
                                     // While floating every key belongs to the move: Up/Down move, OK puts it down, Left/Right do nothing
                                     if (k.type != KeyEventType.KeyDown) return@onPreviewKeyEvent k.key != Key.Back
@@ -502,7 +528,7 @@ fun LiveTab(liveAll: List<Item>, groupsAll: Map<String, List<Item>>, favsAll: Li
                                     }
                                 } else Modifier
                             ),
-                            onFocus = { sel = n; inChannels = false }, onRight = { if (n == "COUNTRIES") countryBrowse = true else enterChannels() },
+                            onFocus = { hot = n; inChannels = false }, onRight = { if (n == "COUNTRIES") countryBrowse = true else enterChannels() },
                             onFav = { if (ml != null) listMenu = true else if (plainCat) catMenu = true else if (LiveGenre.isGenreKey(n)) genMenu = true else if (n != FAV_CAT && n != "ALL" && n != "REC" && !LiveGenre.isGenreKey(n)) CatFavs.toggle(ctx, n) },
                             icon = icon, raw = ml != null,
                             floating = plainCat && floatingCat == n

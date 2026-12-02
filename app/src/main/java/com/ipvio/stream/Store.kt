@@ -698,7 +698,7 @@ object Classifier {
     var running by mutableStateOf(false)
     var phase by mutableStateOf("Metadaten")
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val scope = CoroutineScope(SupervisorJob() + BgWork.io + BgWork.guard)
     private var job: Job? = null
 
     /**
@@ -737,6 +737,7 @@ object Classifier {
                 // Gentle on weak boxes: short pause between batches, and none at all while something plays
                 kotlinx.coroutines.delay(150)
                 while (AppNav.playing) kotlinx.coroutines.delay(2000)
+                Calm.await(CalmLogic.QUIET_MS, CalmLogic.PAUSE_MAX_MS)
                 if (n % 200 == 0) MetaRepo.saveIndex(ctx)
             }
             if (todo.isNotEmpty()) { version++; MetaRepo.saveIndex(ctx) }
@@ -753,6 +754,7 @@ object Classifier {
                 if (n % 8 == 0) version++
                 kotlinx.coroutines.delay(150)
                 while (AppNav.playing) kotlinx.coroutines.delay(2000)
+                Calm.await(CalmLogic.QUIET_MS, CalmLogic.PAUSE_MAX_MS)
                 if (n % 100 == 0) MetaRepo.saveIndex(ctx)
             }
             if (need.isNotEmpty()) version++
