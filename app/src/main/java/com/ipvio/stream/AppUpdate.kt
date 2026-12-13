@@ -52,11 +52,12 @@ object AppUpdate {
     var promptDismissed by mutableStateOf(false)
 
     private fun prefs(c: Context) = c.getSharedPreferences("ipvio_upd", Context.MODE_PRIVATE)
-    fun url(c: Context) = prefs(c).getString("url", "").orEmpty().ifBlank { DEFAULT_URL }
+    // Debug installs are signed with a development key and cannot accept a production release APK.
+    fun url(c: Context) = prefs(c).getString("url", "").orEmpty().ifBlank { if (BuildConfig.DEBUG) "" else DEFAULT_URL }
     fun setUrl(c: Context, v: String) = prefs(c).edit().putString("url", v.trim()).apply()
 
     /** Automatic check at start (default: on). */
-    fun auto(c: Context) = prefs(c).getBoolean("auto", true)
+    fun auto(c: Context) = prefs(c).getBoolean("auto", !BuildConfig.DEBUG)
     fun setAuto(c: Context, on: Boolean) = prefs(c).edit().putBoolean("auto", on).apply()
 
     /** T-014: the first-start update card was already decided (shown or skipped). New key, existing keys are untouched. */

@@ -773,6 +773,17 @@ private fun DesignPage(ctx: Context) {
 
     // Space stays on the right for the preview
     Column(Modifier.padding(end = DesignPreview.WIDTH + 24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    SectionTitle("Style")
+    var selectedStyle by remember { mutableIntStateOf(LiteStyles.selected(ctx)) }
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        LiteStyles.names.forEachIndexed { index, name ->
+            ChoiceChip(name, selectedStyle == index, listOf(col(Look.fillRgb()), col(Look.highRgb()))) {
+                LiteStyles.apply(ctx, index)
+                selectedStyle = index
+            }
+        }
+    }
+    Hint("Styles change the background, sidebar, banner timing and card artwork. Your colour theme stays as chosen; each setting can still be changed below.")
     SectionTitle("Fertige Designs")
     Look.DESIGNS.chunked(3).forEach { row ->
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1817,7 +1828,7 @@ private fun UpdateSection(ctx: Context) {
         }
     }
     StatusLine(status, color = Muted)
-    Hint("Checks use LiteStream's release feed by default. Android can update only the same app package signed with the same key; playlists and favourites stay in place after a compatible update.")
+    Hint(if (BuildConfig.DEBUG) "This is a debug install. Update it with a newer debug APK signed by the same key; the production release feed cannot update this app ID. Your playlists and favourites remain in place." else "Checks use LiteStream's release feed by default. Android can update only the same app package signed with the same key; playlists and favourites stay in place after a compatible update.")
     var url by remember { mutableStateOf(AppUpdate.url(ctx).takeIf { it != AppUpdate.DEFAULT_URL }.orEmpty()) }
     Field(url, { url = it; AppUpdate.setUrl(ctx, it) }, "Custom update address (blank = LiteStream releases)")
 }
