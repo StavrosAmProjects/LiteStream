@@ -1792,6 +1792,9 @@ private fun UpdateSection(ctx: Context) {
     val info = AppUpdate.available
     val scope = rememberCoroutineScope()
     Text("Installiert: Version " + AppUpdate.currentName(ctx), color = Muted, fontSize = 16.sp)
+    Text("App ID: ${ctx.packageName}", color = Muted, fontSize = 14.sp, raw = true)
+    val otherEditions = remember { ExistingInstalls.otherEditions(ctx) }
+    if (otherEditions.isNotEmpty()) Hint("Also installed: ${otherEditions.joinToString()}. Android keeps their data separate; use Backup and Restore to move playlists between app IDs.")
     ToggleRow("Automatisch nach Updates suchen", "Einmal am Tag. Ein neues Update erscheint in der Glocke oben rechts.", auto) { auto = it; AppUpdate.setAuto(ctx, it) }
     // Buttons last: text below the last focusable element was cut off at the bottom of the page
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -1814,8 +1817,8 @@ private fun UpdateSection(ctx: Context) {
         }
     }
     StatusLine(status, color = Muted)
-    Hint("Updates sind erst aktiv, wenn eine eigene LiteStream-TV-Veröffentlichungsadresse eingetragen ist. Deine Playlists, Favoriten, Verlauf und Einstellungen bleiben bei einem Update erhalten.")
+    Hint("Checks use LiteStream's release feed by default. Android can update only the same app package signed with the same key; playlists and favourites stay in place after a compatible update.")
     var url by remember { mutableStateOf(AppUpdate.url(ctx).takeIf { it != AppUpdate.DEFAULT_URL }.orEmpty()) }
-    Field(url, { url = it; AppUpdate.setUrl(ctx, it) }, "Update-Adresse (leer = deaktiviert)")
+    Field(url, { url = it; AppUpdate.setUrl(ctx, it) }, "Custom update address (blank = LiteStream releases)")
 }
 

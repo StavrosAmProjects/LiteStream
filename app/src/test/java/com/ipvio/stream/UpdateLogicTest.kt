@@ -10,6 +10,14 @@ import org.junit.Test
 
 /** T-015: update.json parsing, hash, version and signer rules (pure, no Android). */
 class UpdateLogicTest {
+    @Test fun githubReleaseChoosesOnlyTheLiteStreamApk() {
+        val assets = listOf(
+            "IPVIO-Stream.apk" to "https://example.test/ipvio.apk",
+            "Litestream.Future.apk" to "https://example.test/litestream.apk"
+        )
+        assertEquals("https://example.test/litestream.apk", UpdateLogic.pickApk(assets))
+        assertNull(UpdateLogic.pickApk(assets.take(1)))
+    }
     private val sha = "a".repeat(32) + "0123456789abcdef" + "B".repeat(16)
 
     private fun json(vararg extra: String): JSONObject {

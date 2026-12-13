@@ -25,7 +25,7 @@ data class UpdateInfo(
 
 /**
  * Update from within the app.
- * Updates are disabled until a LiteStream TV release URL is configured. The app checks a configured URL only, shows
+ * Updates check this fork's signed release feed by default. The app shows
  * "Update available" in the bell at the top right and installs on a button press. Android always asks once
  * (for apps outside the Play Store it does not work entirely without confirmation).
  *
@@ -42,7 +42,7 @@ data class UpdateInfo(
  */
 object AppUpdate {
     /** Empty until this fork has its own release repository. */
-    const val DEFAULT_URL = ""
+    const val DEFAULT_URL = "https://api.github.com/repos/StavrosAmProjects/LiteStream/releases/latest"
 
     /** Found update (for the bell), null = none known. */
     var available by mutableStateOf<UpdateInfo?>(null)
@@ -56,7 +56,7 @@ object AppUpdate {
     fun setUrl(c: Context, v: String) = prefs(c).edit().putString("url", v.trim()).apply()
 
     /** Automatic check at start (default: on). */
-    fun auto(c: Context) = prefs(c).getBoolean("auto", false)
+    fun auto(c: Context) = prefs(c).getBoolean("auto", true)
     fun setAuto(c: Context, on: Boolean) = prefs(c).edit().putBoolean("auto", on).apply()
 
     /** T-014: the first-start update card was already decided (shown or skipped). New key, existing keys are untouched. */

@@ -419,7 +419,7 @@ fun LiveTab(liveAll: List<Item>, groupsAll: Map<String, List<Item>>, favsAll: Li
                         // or activate and load another playlist – without going into the settings.
                         val pls = PlaylistStore.lists.toList()
                         val hasSeveral = pls.size > 1
-                        val opts = (if (hasSeveral) listOf("Merged favourites", "All playlists") else emptyList()) + pls.map { it.name }
+                        val opts = (if (hasSeveral) listOf("Merged favourites", "All playlists") else emptyList()) + pls.mapIndexed { i, pl -> "#${i + 1} · ${pl.name}" }
                         val off = if (hasSeveral) 2 else 0
                         val curIdx = if (hasSeveral && srcK < 0 && PlaylistStore.multi.isNotEmpty()) (if (PlaylistStore.favouritesMerge) 0 else 1) else {
                             val si = if (hasSeveral) srcK else 0
@@ -1015,7 +1015,7 @@ private fun RowScope.LivePlaylistActions(ctx: android.content.Context, onEditPla
     if (playlists.isEmpty()) return
     val hasSeveral = playlists.size > 1
     val offset = if (hasSeveral) 2 else 0
-    val options = (if (hasSeveral) listOf("Merged favourites", "All playlists") else emptyList()) + playlists.map { it.name }
+    val options = (if (hasSeveral) listOf("Merged favourites", "All playlists") else emptyList()) + playlists.mapIndexed { i, pl -> "#${i + 1} · ${pl.name}" }
     val selected = if (hasSeveral && LiveSource.k < 0 && PlaylistStore.multi.isNotEmpty()) {
         if (PlaylistStore.favouritesMerge) 0 else 1
     } else (playlists.indices.firstOrNull { PlaylistStore.shownIndex(it) == LiveSource.k } ?: PlaylistStore.active) + offset

@@ -22,6 +22,9 @@
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <!-- Voice search: from Android 11 the app must declare that it looks for the system speech recognition -->
     <queries>
+        <package android:name="com.litestream.tv" />
+        <package android:name="com.litestream.tv.test" />
+        <package android:name="com.ipvio.stream" />
         <intent>
             <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
         </intent>

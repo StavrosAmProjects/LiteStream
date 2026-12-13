@@ -1,11 +1,10 @@
 name: Release
 
-# Runs when dev is merged into main. The release is published only if all tests pass.
+# LiteStream releases are manual from the development branch after device verification.
 # See CLAUDE.md section 16 and docs/RELEASE.md.
 
 on:
-  push:
-    branches: [ main ]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -16,6 +15,7 @@ concurrency:
 
 jobs:
   test:
+    if: github.ref == 'refs/heads/Litestream-Development'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -42,6 +42,7 @@ jobs:
 
   release:
     needs: test
+    if: github.ref == 'refs/heads/Litestream-Development'
     runs-on: ubuntu-latest
     permissions:
       contents: write
