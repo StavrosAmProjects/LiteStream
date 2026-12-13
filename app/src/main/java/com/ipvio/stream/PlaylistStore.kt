@@ -344,6 +344,7 @@ object PlaylistStore {
         for (l in lists) {
             val o = JSONObject().put("name", l.name).put("url", l.url)
             backups(c, l.url).takeIf { it.isNotEmpty() }?.let { o.put("backups", JSONArray(it)) }
+            PlaylistExpiry.get(c, l.url)?.let { o.put("expiry", it) }
             a.put(o)
         }
         return a
@@ -359,6 +360,7 @@ object PlaylistStore {
             if (lists.none { it.url == u }) {
                 lists.add(PL(o.optString("name").ifBlank { hostOf(u) }, u))
                 o.optJSONArray("backups")?.let { b -> setBackups(c, u, (0 until b.length()).map { b.optString(it) }) }
+                if (o.has("expiry")) PlaylistExpiry.set(c, u, o.optLong("expiry"))
             }
         }
         active = active.coerceIn(0, maxOf(lists.size - 1, 0))
@@ -511,6 +513,7 @@ object PlaylistStore {
         CountryFilterStore.move(c, oldUrl, u)
         PlaylistMode.move(c, oldUrl, u)
         PlaylistRefresh.move(c, oldUrl, u)
+        PlaylistExpiry.move(c, oldUrl, u)
         prefs(c).edit().remove(backupKey(oldUrl)).apply()
         if (backupHosts.isNotEmpty()) setBackups(c, u, backupHosts)
         deleteFiles(c, oldUrl)
@@ -524,6 +527,7 @@ object PlaylistStore {
         if (i !in lists.indices) return
         deleteFiles(c, lists[i].url)
         PlaylistRefresh.clear(c, lists[i].url)
+        PlaylistExpiry.clear(c, lists[i].url)
         prefs(c).edit().remove(backupKey(lists[i].url)).apply()
         if (adding == lists[i].url) adding = null
         extras.remove(lists[i].url)
@@ -557,7 +561,7 @@ object PlaylistStore {
 
     // ------------------------------------------------------------------ files per playlist
 
-    private fun key(url: String) = url.trim().hashCode()
+    internal fun key(url: String) = url.trim().hashCode()
     private fun cacheFile(c: Context, url: String) = File(c.filesDir, "pl_" + key(url) + ".bin")
     private fun gzFile(c: Context, url: String) = File(c.filesDir, "pl_" + key(url) + ".m3u.gz")
     private fun rawFile(c: Context, url: String) = File(c.filesDir, "pl_" + key(url) + ".m3u")

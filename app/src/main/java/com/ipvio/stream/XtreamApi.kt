@@ -44,6 +44,9 @@ class XtreamApi(private val client: OkHttpClient, private val ua: String) {
         if (ok == false) throw PlaylistError("Zugang abgelehnt. Benutzername, Passwort oder Abo prüfen.")
     }
 
+    fun expiry(a: XtreamLogic.Acct): XtreamExpiryLogic.Expiry? =
+        try { XtreamExpiryLogic.parse(text(XtreamLogic.api(a))) } catch (_: Exception) { null }
+
     private fun categories(a: XtreamLogic.Acct, action: String): Map<String, String> {
         val out = HashMap<String, String>()
         val arr = runCatching { JSONArray(text(XtreamLogic.api(a, action))) }.getOrNull() ?: return out

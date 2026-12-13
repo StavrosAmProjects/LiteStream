@@ -1359,6 +1359,11 @@ private fun PlaylistPage(ctx: Context, onAdd: () -> Unit, reload: () -> Unit, on
         val isActive = i == PlaylistStore.active
         val shown = PlaylistStore.isShown(i)
         val mode = remember(PlaylistMode.version, pl.url) { PlaylistMode.get(ctx, pl.url) }
+        val account = remember(pl.url) { XtreamLogic.fromUrl(pl.url) }
+        val providerExpiry by produceState<XtreamExpiryLogic.Expiry?>(XtreamExpiryLogic.Cache.get(pl.url), pl.url) {
+            if (value == null && account != null) value = withContext(Dispatchers.IO) { PlaylistStore.xtreamApi().expiry(account) }
+                ?.also { XtreamExpiryLogic.Cache.put(pl.url, it) }
+        }
         Column(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(DS.RadiusM)).background(if (isActive) DS.Overlay2 else Color(0x12FFFFFF)).padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(9.dp)
@@ -1367,6 +1372,19 @@ private fun PlaylistPage(ctx: Context, onAdd: () -> Unit, reload: () -> Unit, on
                 Column(Modifier.weight(1f)) {
                     Text("#${i + 1}  " + pl.name + if (isActive) "  ·  Main playlist" else if (shown) "  ·  In merged playlists" else "", color = if (isActive || shown) Accent2 else Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, raw = true)
                     Text(PlaylistStore.hostOf(pl.url), color = Muted, fontSize = 13.sp, maxLines = 1)
+                    if (account != null) {
+                        providerExpiry?.let { e ->
+                            val now = System.currentTimeMillis()
+                            val until = e.untilSec?.let { java.text.DateFormat.getDateInstance().format(java.util.Date(it * 1000)) }
+                            val label = when (XtreamExpiryLogic.state(e, now)) {
+                                XtreamExpiryLogic.State.ACTIVE -> "Subscription ends $until · ${XtreamExpiryLogic.daysLeft(e.untilSec ?: 0L, now)} days left"
+                                XtreamExpiryLogic.State.EXPIRED -> "Subscription expired" + (until?.let { " · $it" } ?: "")
+                                XtreamExpiryLogic.State.UNLIMITED -> "No subscription end date"
+                                XtreamExpiryLogic.State.UNKNOWN -> null
+                            }
+                            if (label != null) Text(label, color = if (XtreamExpiryLogic.state(e, now) == XtreamExpiryLogic.State.EXPIRED) DS.Error else Muted, fontSize = 13.sp, raw = true)
+                        }
+                    }
                     val nb = if (editingB == i) 0 else PlaylistStore.backups(ctx, pl.url).size
                     if (nb > 0) Text("Backup servers: $nb", color = Muted, fontSize = 13.sp, maxLines = 1)
                     val down = PlaylistStore.downServers(ctx, pl.url)
@@ -1377,6 +1395,43 @@ private fun PlaylistPage(ctx: Context, onAdd: () -> Unit, reload: () -> Unit, on
             if (PlaylistStore.lists.size > 1) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (i > 0) SmallPill("Move up") { PlaylistStore.movePriority(ctx, i, -1) }
                 if (i < PlaylistStore.lists.lastIndex) SmallPill("Move down") { PlaylistStore.movePriority(ctx, i, 1) }
+            }
+            var reminderDay by remember(pl.url) { mutableStateOf(PlaylistExpiry.get(ctx, pl.url)) }
+            var editingExpiry by remember(pl.url) { mutableStateOf(false) }
+            var expiryText by remember(pl.url) { mutableStateOf("") }
+            var expiryError by remember(pl.url) { mutableStateOf<String?>(null) }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SmallPill(reminderDay?.let { "Reminder: ${PlaylistExpiry.format(it)}" } ?: "Set expiry reminder") { editingExpiry = !editingExpiry }
+                if (reminderDay != null) SmallPill("Clear reminder") {
+                    PlaylistExpiry.set(ctx, pl.url, null); PlaylistExpiry.apply(ctx); reminderDay = null
+                }
+            }
+            if (editingExpiry) {
+                Field(expiryText, { expiryText = it }, "End date (YYYY-MM-DD)")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SmallPill("Save date") {
+                        val day = runCatching {
+                            val format = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.ROOT)
+                            format.isLenient = false
+                            format.timeZone = java.util.TimeZone.getTimeZone("UTC")
+                            Math.floorDiv(format.parse(expiryText.trim())!!.time, PlaylistExpiryLogic.DAY_MS)
+                        }.getOrNull()
+                        if (day == null || !PlaylistExpiryLogic.valid(day)) expiryError = "Enter a valid date as YYYY-MM-DD."
+                        else {
+                            PlaylistExpiry.set(ctx, pl.url, day); PlaylistExpiry.apply(ctx)
+                            reminderDay = day; editingExpiry = false; expiryError = null
+                        }
+                    }
+                    providerExpiry?.untilSec?.let { until -> SmallPill("Use provider date") {
+                        val millis = until * 1000L
+                        val day = PlaylistExpiryLogic.dayOf(millis, java.util.TimeZone.getDefault().getOffset(millis).toLong())
+                        if (PlaylistExpiryLogic.valid(day)) {
+                            PlaylistExpiry.set(ctx, pl.url, day); PlaylistExpiry.apply(ctx)
+                            reminderDay = day; editingExpiry = false; expiryError = null
+                        }
+                    } }
+                }
+                StatusLine(expiryError)
             }
             if (PlaylistStore.refreshingUrl == pl.url) {
                 val total = PlaylistStore.totalBytes
