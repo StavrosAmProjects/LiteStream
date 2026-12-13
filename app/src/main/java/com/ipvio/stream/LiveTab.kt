@@ -235,7 +235,11 @@ fun LiveTab(liveAll: List<Item>, groupsAll: Map<String, List<Item>>, favsAll: Li
     }
     // Quality variants of one channel as a single row (not in favorites, own lists, recordings or while filling a list)
     val bundleOn = General.bundleLive && sel != FAV_CAT && sel != "REC" && curList == null && addTo == null
-    val bundled = remember(rawList, bundleOn) { if (bundleOn) LiveBundleLogic.bundle(rawList) else null }
+    var bundleRevision by remember { mutableIntStateOf(0) }
+    val bundleExclusions = remember(providerUrls, bundleRevision) {
+        providerUrls.flatMapIndexed { index, url -> LiveBundleExceptions.read(ctx, url).map { "$index|$it" } }.toSet()
+    }
+    val bundled = remember(rawList, bundleOn, bundleExclusions) { if (bundleOn) LiveBundleLogic.bundle(rawList, bundleExclusions) else null }
     val list = bundled?.list ?: rawList
     val variantsOf = bundled?.variants.orEmpty()
     // requestFocus() returns false (no exception) when the row is not composed (scrolled away). Check that result,
@@ -658,7 +662,10 @@ fun LiveTab(liveAll: List<Item>, groupsAll: Map<String, List<Item>>, favsAll: Li
                             onFocus = { focusTarget = ch; lastChannel = ch; inChannels = true; plScope.launch { holdJump(chanState, i) } },
                             variants = variantsOf[ch.id].orEmpty(),
                             favShown = if (sel == FAV_CAT) list else null,
-                            onVariant = { v -> ZapContext.list = list; ZapContext.key = sel; LiveMemory.setSel(ctx, sel); openLiveChannel(v) }
+                            onVariant = { v -> ZapContext.list = list; ZapContext.key = sel; LiveMemory.setSel(ctx, sel); openLiveChannel(v) },
+                            onUngroup = { v ->
+                                providerUrls.getOrNull(v.src)?.let { LiveBundleExceptions.exclude(ctx, it, v.id); bundleRevision++ }
+                            }
                         ) {
                             if (addList != null) {
                                 val has = ch.id in addList.ids
@@ -860,11 +867,11 @@ private val ROW_DIMS = arrayOf(
 )
 
 @Composable
-private fun ChannelLine(item: Item, modifier: Modifier, inList: ChList?, onNewList: () -> Unit, onFocus: () -> Unit = {}, variants: List<Item> = emptyList(), onVariant: (Item) -> Unit = {}, favShown: List<Item>? = null, onClick: () -> Unit) {
+private fun ChannelLine(item: Item, modifier: Modifier, inList: ChList?, onNewList: () -> Unit, onFocus: () -> Unit = {}, variants: List<Item> = emptyList(), onVariant: (Item) -> Unit = {}, onUngroup: (Item) -> Unit = {}, favShown: List<Item>? = null, onClick: () -> Unit) {
     var f by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     Box {
-    if (menu) ChannelMenu(item, inList, onNewList, variants, onVariant, favShown) { menu = false }
+    if (menu) ChannelMenu(item, inList, onNewList, variants, onVariant, onUngroup, favShown) { menu = false }
     val shape = RoundedCornerShape(DS.RadiusM)
     // Wait briefly before loading the guide data: rows that only fly past while scrolling are cancelled and cost nothing
     // While Up/Down is held no guide data is loaded: the row would grow by two lines and the list would re-measure while it scrolls
@@ -951,11 +958,12 @@ private fun ChannelLogo(logo: String?, title: String, size: Dp) {
  * move within the list, new list. [onNewList] = null hides "New channel list" (player).
  */
 @Composable
-fun ChannelMenu(item: Item, inList: ChList?, onNewList: (() -> Unit)?, variants: List<Item> = emptyList(), onVariant: (Item) -> Unit = {}, favShown: List<Item>? = null, onClose: () -> Unit) {
+fun ChannelMenu(item: Item, inList: ChList?, onNewList: (() -> Unit)?, variants: List<Item> = emptyList(), onVariant: (Item) -> Unit = {}, onUngroup: (Item) -> Unit = {}, favShown: List<Item>? = null, onClose: () -> Unit) {
     val ctx = LocalContext.current
     val acts = ArrayList<Triple<String, AIcon?, () -> Unit>>()
     // Bundled quality variants: pick one to play (best first)
     if (variants.size > 1) for (v in variants) acts.add(Triple(Lang.tr("Qualität") + ": " + (v.quality ?: v.title), AIcon.Play) { onVariant(v) })
+    if (variants.size > 1) for (v in variants) acts.add(Triple("Remove from group: " + v.title, AIcon.Close) { onUngroup(v) })
     acts.add(Triple(if (Library.isFav(item.id)) "Aus Favoriten entfernen" else "Zu Favoriten", AIcon.Star) { Library.toggleFav(ctx, item.id) })
     // In the favorites category of the Live tab: move the channel (favShown = the favorites on screen)
     if (favShown != null) acts.addAll(favMoveActions(ctx, item, favShown))

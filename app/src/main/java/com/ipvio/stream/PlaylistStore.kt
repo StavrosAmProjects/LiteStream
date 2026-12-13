@@ -1474,6 +1474,7 @@ object PlaylistStore {
                 val b = build(c, u, src, false, cs, ask, gzTmp, forceAsk)
                 val parsed = b.parsed
                 if (parsed.counts.isEmpty()) throw PlaylistError("Keine Sender in der Playlist gefunden.")
+                Diag.note("Playlist ${nameOf(u)}: ${parsed.items.count { it.kind == Kind.LIVE }} channels, ${parsed.items.count { it.kind == Kind.MOVIE }} movies, ${parsed.items.count { it.kind == Kind.SERIES }} series; ${parsed.counts.values.sum()} scanned, ${b.hidden.size} language filters")
                 downloadDone = true
                 val urls = epgFor(u, parsed.epgUrls)
                 phase = "Kategorien werden sortiert …"

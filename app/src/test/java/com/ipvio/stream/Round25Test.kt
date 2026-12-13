@@ -49,6 +49,13 @@ class Round25Test {
         assertEquals(2, r.list.size)
     }
 
+    @Test fun groupingCanExcludeMistakesAndNeverCrossesSubscriptions() {
+        val other = ch("3", "Sport1 FHD").copy(src = 1)
+        val entries = listOf(ch("1", "Sport1 HD"), ch("2", "Sport1 SD"), other)
+        assertEquals(listOf("1", "3"), LiveBundleLogic.bundle(entries).list.map { it.id })
+        assertEquals(3, LiveBundleLogic.bundle(entries, setOf("0|2")).list.size)
+    }
+
     @Test fun parsesLetterboxdCsv() {
         val rows = ListImportLogic.parse("watchlist.csv", "Date,Name,Year,Letterboxd URI\n2020-01-01,\"Fast, Furious\",2001,http://x\n2020-01-02,Heat,1995,http://y\n".toByteArray())
         assertEquals(listOf("Fast, Furious", "Heat"), rows.map { it.title })

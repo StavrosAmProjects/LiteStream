@@ -64,19 +64,20 @@ object LiveBundleLogic {
     private val cache = ArrayList<Pair<List<Item>, Result>>()
 
     @Synchronized
-    fun bundle(items: List<Item>): Result {
+    fun bundle(items: List<Item>, excluded: Set<String> = emptySet()): Result {
+        if (excluded.isNotEmpty()) return bundleNow(items, excluded)
         cache.firstOrNull { it.first === items }?.let { return it.second }
-        val r = bundleNow(items)
+        val r = bundleNow(items, emptySet())
         if (items.size > 300) { cache.add(0, items to r); while (cache.size > 6) cache.removeAt(cache.size - 1) }
         return r
     }
 
-    private fun bundleNow(items: List<Item>): Result {
+    private fun bundleNow(items: List<Item>, excluded: Set<String>): Result {
         val groups = LinkedHashMap<String, ArrayList<Item>>()
         for (i in items) {
             val base = baseName(i.title)
             // Names that normalize to nothing stay alone
-            val key = if (base.isEmpty()) "id:" + i.id else base + "|" + i.lang
+            val key = if (base.isEmpty() || "${i.src}|${i.id}" in excluded) "id:" + i.src + ":" + i.id else i.src.toString() + "|" + base + "|" + i.lang
             groups.getOrPut(key) { ArrayList() }.add(i)
         }
         val out = ArrayList<Item>(groups.size)

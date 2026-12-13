@@ -941,6 +941,10 @@ private fun DiagPage(ctx: Context, reload: () -> Unit) {
             Text(v, color = Color.White, fontSize = 16.sp, modifier = Modifier.widthIn(max = 640.dp))
         }
     }
+    SectionTitle("Playlist loading log")
+    Diag.history.takeLast(30).forEach { (at, message) ->
+        Text(DateFormat.getTimeInstance(DateFormat.MEDIUM).format(Date(at)) + "  " + message, color = Muted, fontSize = 13.sp)
+    }
     // Hint before the buttons: text below the last button never scrolls the list into view (nothing below is selectable)
     Hint("Der Bericht enthält keine Adressen, Benutzernamen oder Passwörter. Er wird nur in die Zwischenablage kopiert und nirgendwohin gesendet.")
     Hint("Auf dem Fernseher lässt sich die Zwischenablage oft nicht nutzen: Unter Einstellungen > Speicher > „Übertragung im WLAN starten“ kannst du den Bericht am Handy öffnen (Seite „Letzten Absturzbericht anzeigen“) und dort kopieren.")
@@ -1275,7 +1279,10 @@ private fun LivePage(ctx: Context) {
     Text("TV-Programm (EPG)", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
     Text("Programm bei $xtream von ${counts.first} Sendern möglich", color = Muted, fontSize = 15.sp)
     Text("XMLTV: ${Xmltv.status}", color = Accent2, fontSize = 15.sp)
-    ToggleRow("Sender-Qualitäten bündeln", "Derselbe Sender in 8K, 4K, FHD, HD und SD erscheint als eine Zeile. OK startet die beste Qualität, die anderen wählst du im Menü des Senders (OK gedrückt halten).", General.bundleLive) { General.setBundleLive(ctx, it) }
+    ToggleRow("Group channel variants", "Optional display grouping. Hold OK for each original stream or remove a mistaken match from its group. Playlist data stays intact.", General.bundleLive) { General.setBundleLive(ctx, it) }
+    if (General.bundleLive) PillButton("Reset grouping corrections") {
+        PlaylistStore.lists.forEach { LiveBundleExceptions.clear(ctx, it.url) }
+    }
     val rowSizes = listOf("Klein", "Normal", "Groß")
     SelectRow("Senderzeilen", rowSizes[General.channelRowSize], rowSizes, General.channelRowSize) { General.setChannelRowSize(ctx, it) }
     Hint("Kleinere Zeilen zeigen mehr Sender auf einmal, das hilft auf großen Fernsehern. Größere Zeilen lassen sich aus der Ferne leichter lesen.")
