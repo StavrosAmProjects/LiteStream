@@ -971,6 +971,9 @@ fun ChannelMenu(item: Item, inList: ChList?, onNewList: (() -> Unit)?, variants:
         else acts.add(Triple("Zu „${l.name}“", AIcon.Plus) { ChannelLists.add(ctx, l.id, item.id) })
     }
     if (onNewList != null) acts.add(Triple("Neue Senderliste …", AIcon.Plus, onNewList))
+    acts.add(Triple(if (General.startChannel == item.id) "Remove start channel" else "Set as start channel", AIcon.Play) {
+        General.setStartChannel(ctx, StartChannelLogic.toggle(General.startChannel, item.id))
+    })
     OptionPopup(acts.map { it.first }, -1, onClose, acts.map { it.second }) { i -> onClose(); acts[i].third() }
 }
 

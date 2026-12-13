@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Add an optional fixed start channel through the Live TV channel menu.
 - Identify the Future build as **Litestream.Future** in the launcher, version details, debug/release APK filenames, and signed release asset; keep Android version numbers numeric for update checks.
 - Add code-only Graphify maps and refresh/query instructions on both the locked baseline and Future branch.
 - Keep playlist switching on the saved local catalogue and delay TV category updates until focus rests briefly; move background work to a lower-priority dispatcher and wait for remote activity to stop before starting optional work.
