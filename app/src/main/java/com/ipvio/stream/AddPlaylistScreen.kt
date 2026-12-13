@@ -44,7 +44,8 @@ fun AddPlaylistScreen(editProviderIndex: Int = -1, onDone: () -> Unit) {
     // Last entered playlist that has not finished loading (crash, power loss, abort): prefill
     val pend = remember { PlaylistStore.pending(ctx) }
     val pendX = remember { pend?.let { LoadLogic.xtreamParts(it.url) } }
-    var xtream by remember { mutableStateOf(pendX != null) }
+    val editX = remember(editTarget?.url) { editTarget?.url?.let { XtreamLogic.fromUrl(it) } }
+    var xtream by remember(editProviderIndex) { mutableStateOf(editX != null || pendX != null) }
     // Round 20: Stalker portal (portal address + MAC address)
     val pendS = remember { pend?.url?.let { StalkerLogic.parse(it) } }
     var stalker by remember { mutableStateOf(pendS != null) }
@@ -56,9 +57,9 @@ fun AddPlaylistScreen(editProviderIndex: Int = -1, onDone: () -> Unit) {
     var devId2 by remember { mutableStateOf(pendS?.id2 ?: "") }
     var url by remember { mutableStateOf(if (pend != null && pendX == null && pendS == null) pend.url else "") }
     var providerName by remember { mutableStateOf("") }
-    var host by remember { mutableStateOf(pendX?.first ?: "") }
-    var user by remember { mutableStateOf(pendX?.second ?: "") }
-    var pass by remember { mutableStateOf(pendX?.third ?: "") }
+    var host by remember(editProviderIndex) { mutableStateOf(editX?.base ?: pendX?.first ?: "") }
+    var user by remember(editProviderIndex) { mutableStateOf(editX?.user ?: pendX?.second ?: "") }
+    var pass by remember(editProviderIndex) { mutableStateOf(editX?.pass ?: pendX?.third ?: "") }
     var showPass by remember { mutableStateOf(false) }
     // Backup servers (optional): after an interrupted entry, restore the ones already saved
     val backups = remember { backupList(pend?.url?.let { PlaylistStore.backups(ctx, it) } ?: emptyList()) }
@@ -84,6 +85,7 @@ fun AddPlaylistScreen(editProviderIndex: Int = -1, onDone: () -> Unit) {
                 stalker = false
                 if (inp.isXtream) { xtream = true; host = inp.host; user = inp.user; pass = inp.pass } else { xtream = false; url = inp.url }
                 if (u == null) PlaylistStore.error = "Angaben unvollständig: Server, Benutzername und Passwort nötig."
+                else if (editTarget != null) phonePending = ProviderImport(editTarget.name, inp)
                 else scope.launch { if (PlaylistStore.load(ctx, u, true)) onDone() }
             }
         }, setupOnly = true)
@@ -469,14 +471,40 @@ fun AddPlaylistScreen(editProviderIndex: Int = -1, onDone: () -> Unit) {
                             setupPath = null
                             serving = false
                             scope.launch {
-                                if (!PlaylistStore.load(ctx, newUrl, true)) { phonePending = imported; return@launch }
+                                if (IdAlias.isWaiting()) {
+                                    PlaylistStore.error = "Saved playlist identity is temporarily unavailable. Try again shortly."
+                                    phonePending = imported
+                                    return@launch
+                                }
+                                val previousAliases = IdAlias.list()
+                                val oldLogin = XtreamLogic.fromUrl(editTarget.url)
+                                val newLogin = XtreamLogic.fromUrl(newUrl)
+                                if (oldLogin != null && newLogin != null)
+                                    IdAlias.setMemory(IdAliasLogic.extend(previousAliases, oldLogin, newLogin))
+                                val loaded = try { PlaylistStore.load(ctx, newUrl, true) }
+                                catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                    IdAlias.setMemory(previousAliases)
+                                    throw cancelled
+                                } catch (failure: Exception) {
+                                    IdAlias.setMemory(previousAliases)
+                                    PlaylistStore.error = PlaylistLogic.friendlyError(failure)
+                                    phonePending = imported
+                                    return@launch
+                                }
+                                if (!loaded) {
+                                    IdAlias.setMemory(previousAliases)
+                                    phonePending = imported
+                                    return@launch
+                                }
                                 if (!PlaylistStore.replaceSavedProvider(ctx, editProviderIndex, newUrl, imported.name, previousActive)) {
+                                    IdAlias.setMemory(previousAliases)
                                     PlaylistStore.lists.indexOfFirst { it.url == newUrl }.takeIf { it >= 0 && it != editProviderIndex }?.let { PlaylistStore.remove(ctx, it) }
                                     if (previousActive in PlaylistStore.lists.indices) PlaylistStore.switchTo(ctx, previousActive)
                                     PlaylistStore.error = Lang.tr("Diese Adresse ist bereits als Playlist gespeichert.")
                                     phonePending = imported
                                     return@launch
                                 }
+                                if (oldLogin != null && newLogin != null) IdAlias.save(ctx)
                                 if (previousActive != editProviderIndex && previousActive in PlaylistStore.lists.indices) PlaylistStore.switchTo(ctx, previousActive)
                                 phonePending = null
                                 onDone()

@@ -280,6 +280,7 @@ object PlaylistStore {
         val old = p.getString("url", null)
         if (lists.isEmpty() && old != null) lists.add(PL(hostOf(old), old))
         active = p.getInt("active", 0).coerceIn(0, maxOf(lists.size - 1, 0))
+        IdAlias.load(c)
         multi = MultiLogic.decodeKeys(p.getString("multi", null))
         favouritesMerge = p.getBoolean("merge_favourites_only", false)
         initHealth(c)
