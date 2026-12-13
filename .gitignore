@@ -19,6 +19,7 @@ secrets.properties
 keystore.properties
 *.apk
 provider-template.txt
+/app/src/main/assets/private_vpn/
 
 # Full-size screenshot originals (the repository uses the smaller .jpg copies)
 docs/screenshots/*.png

@@ -21,6 +21,8 @@ internal fun VpnSection(ctx: Context) {
     val scope = rememberCoroutineScope()
     var info by remember { mutableStateOf<String?>(null) }
     val hasConfig = remember(AppVpn.configVersion) { AppVpn.hasConfig(ctx) }
+    val profiles = remember { AppVpn.bundledProfiles(ctx) }
+    val selected = remember(AppVpn.configVersion) { AppVpn.selectedBundled(ctx) }
     var pickerUnavailable by remember { mutableStateOf(false) }
 
     val consent = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -50,6 +52,17 @@ internal fun VpnSection(ctx: Context) {
 
     SectionTitle("VPN")
     Hint("Import a WireGuard configuration from your VPN provider. It is encrypted on this device and is never displayed. VPN remains off until you connect it here and approve Android's VPN prompt. If the tunnel drops, there is no kill switch.")
+    if (profiles.isNotEmpty()) {
+        val selectedIndex = profiles.indexOfFirst { it.first == selected }
+        SelectRow("VPN country", profiles.getOrNull(selectedIndex)?.second ?: "Choose country",
+            profiles.map { it.second }, selectedIndex) { index ->
+            scope.launch {
+                if (AppVpn.state != AppVpn.St.OFF) AppVpn.disconnect(ctx)
+                info = AppVpn.selectBundled(ctx, profiles[index].first)
+                    ?: "${profiles[index].second} saved. Press Connect VPN to start."
+            }
+        }
+    }
     if (!hasConfig) {
         PillButton("Choose WireGuard file", light = true) {
             try { picker.launch(arrayOf("*/*")) } catch (_: Exception) { pickerUnavailable = true }

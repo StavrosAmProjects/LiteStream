@@ -20,6 +20,35 @@ import java.io.ByteArrayInputStream
  * Not built here: no kill switch, no start with the device, no per-app routing. Device support (Fire OS) is **unverified**.
  */
 object AppVpn {
+    private val countries = linkedMapOf(
+        "al-tia.conf" to "Albania", "bg-sof.conf" to "Bulgaria", "cy-nic.conf" to "Cyprus",
+        "gr-ath.conf" to "Greece", "hr-zag.conf" to "Croatia", "il-tlv.conf" to "Israel",
+        "rs-beg.conf" to "Serbia", "tr-ist.conf" to "Türkiye"
+    )
+
+    /** Only profiles deliberately staged for this private build appear on the TV. */
+    fun bundledProfiles(c: Context): List<Pair<String, String>> {
+        val available = runCatching { c.assets.list("private_vpn")?.toSet().orEmpty() }.getOrDefault(emptySet())
+        return countries.filterKeys { it in available }.toList()
+    }
+
+    fun selectedBundled(c: Context): String? = prefs(c).getString("selected_bundled", null)
+
+    /** Selecting a country stores it securely on this device; it never starts the tunnel. */
+    fun selectBundled(c: Context, file: String): String? {
+        if (file !in countries || bundledProfiles(c).none { it.first == file }) return "Country profile unavailable."
+        val conf = try {
+            c.assets.open("private_vpn/$file").use { input ->
+                val bytes = input.readBytes()
+                if (bytes.size > VpnLogic.MAX_BYTES) return "WireGuard profile is too large."
+                String(bytes, Charsets.UTF_8)
+            }
+        } catch (_: Exception) { return "Could not read the country profile." }
+        save(c, conf)?.let { return it }
+        prefs(c).edit().putString("selected_bundled", file).apply()
+        configVersion++
+        return null
+    }
     enum class St { OFF, CONNECTING, ON, ERROR }
 
     var state by mutableStateOf(St.OFF)
@@ -55,13 +84,14 @@ object AppVpn {
         // The private key is never stored in plain text: without a secure key store the file is refused
         val enc = Secrets.encrypt(conf) ?: return "This device has no secure key store. The configuration was not saved."
         prefs(c).edit().putString("cfg", enc).apply()
+        prefs(c).edit().remove("selected_bundled").apply()
         message = null
         configVersion++
         return null
     }
 
     fun remove(c: Context) {
-        prefs(c).edit().remove("cfg").apply()
+        prefs(c).edit().remove("cfg").remove("selected_bundled").apply()
         state = St.OFF; message = null
         configVersion++
     }
