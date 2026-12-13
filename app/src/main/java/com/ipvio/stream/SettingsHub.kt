@@ -1343,6 +1343,7 @@ private fun PlaylistPage(ctx: Context, onAdd: () -> Unit, reload: () -> Unit, on
     PlaylistStore.savedUrl(ctx)
     if (Secrets.plainFallback) Hint("Dieses Gerät hat keinen sicheren Schlüsselspeicher: Playlist-Adressen mit Zugangsdaten werden unverschlüsselt gespeichert.")
     Text("Meine Playlists (${PlaylistStore.lists.size})", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+    Hint("Move playlists to set load priority. Once ranked, #1 opens first at startup; other subscriptions load only when a merged view is requested.")
     PlaylistStore.lists.forEachIndexed { i, pl ->
         val isActive = i == PlaylistStore.active
         val shown = PlaylistStore.isShown(i)
@@ -1353,7 +1354,7 @@ private fun PlaylistPage(ctx: Context, onAdd: () -> Unit, reload: () -> Unit, on
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(pl.name + if (isActive) "  ·  Main playlist" else if (shown) "  ·  In merged playlists" else "", color = if (isActive || shown) Accent2 else Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, raw = true)
+                    Text("#${i + 1}  " + pl.name + if (isActive) "  ·  Main playlist" else if (shown) "  ·  In merged playlists" else "", color = if (isActive || shown) Accent2 else Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, raw = true)
                     Text(PlaylistStore.hostOf(pl.url), color = Muted, fontSize = 13.sp, maxLines = 1)
                     val nb = if (editingB == i) 0 else PlaylistStore.backups(ctx, pl.url).size
                     if (nb > 0) Text("Backup servers: $nb", color = Muted, fontSize = 13.sp, maxLines = 1)
@@ -1361,6 +1362,10 @@ private fun PlaylistPage(ctx: Context, onAdd: () -> Unit, reload: () -> Unit, on
                     if (down.isNotEmpty()) Text("Unavailable: " + down.joinToString(", "), color = Color(0xFFFF8A80), fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
                 SmallPill("Update") { PlaylistStore.refreshAsync(ctx, i) }
+            }
+            if (PlaylistStore.lists.size > 1) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (i > 0) SmallPill("Move up") { PlaylistStore.movePriority(ctx, i, -1) }
+                if (i < PlaylistStore.lists.lastIndex) SmallPill("Move down") { PlaylistStore.movePriority(ctx, i, 1) }
             }
             if (PlaylistStore.refreshingUrl == pl.url) {
                 val total = PlaylistStore.totalBytes

@@ -178,6 +178,8 @@ object PlaylistStore {
     /** Further playlists shown in addition to the active one (key = hash of the address, see [MultiLogic]). */
     var multi by mutableStateOf<Set<Int>>(emptySet())
         private set
+    var favouritesMerge by mutableStateOf(false)
+        private set
     /** Merged list of all shown sources (with the duplicates hidden in "All"). */
     var merged by mutableStateOf(MultiLogic.Merged(emptyList(), emptySet(), emptyMap()))
         private set
@@ -279,6 +281,7 @@ object PlaylistStore {
         if (lists.isEmpty() && old != null) lists.add(PL(hostOf(old), old))
         active = p.getInt("active", 0).coerceIn(0, maxOf(lists.size - 1, 0))
         multi = MultiLogic.decodeKeys(p.getString("multi", null))
+        favouritesMerge = p.getBoolean("merge_favourites_only", false)
         initHealth(c)
         syncFailover(c)
         if (enc == null && lists.isNotEmpty()) persist(c)   // taking over the old plaintext list (after "active" is set)
@@ -297,7 +300,8 @@ object PlaylistStore {
     private fun persist(c: Context) {
         val a = JSONArray()
         for (l in lists) a.put(JSONObject().put("name", l.name).put("url", l.url))
-        val e = prefs(c).edit().putInt("active", active).putString("multi", MultiLogic.encodeKeys(multi)).remove("url")
+        val e = prefs(c).edit().putInt("active", active).putString("multi", MultiLogic.encodeKeys(multi))
+            .putBoolean("merge_favourites_only", favouritesMerge).remove("url")
         val token = Secrets.encrypt(a.toString())
         if (token != null) e.putString("lists_enc", token).remove("lists")
         else e.putString("lists", a.toString()).remove("lists_enc")
@@ -373,6 +377,27 @@ object PlaylistStore {
     }
 
     fun savedUrl(c: Context): String? { ensure(c); return lists.getOrNull(active)?.url }
+    /** A ranked list starts with #1 on each cold start; old installs keep their last active playlist. */
+    fun startupUrl(c: Context): String? {
+        ensure(c)
+        val first = PlaylistPriorityLogic.startupIndex(prefs(c).getBoolean("ranked_playlists", false), active, lists.size)
+        if (lists.isNotEmpty() && active != first) activate(c, first)
+        return savedUrl(c)
+    }
+
+    /** Order is also the sequential order used when additional playlists are requested. */
+    fun movePriority(c: Context, index: Int, delta: Int): Boolean {
+        ensure(c)
+        val target = index + delta
+        if (loadLock.isLocked || index !in lists.indices || target !in lists.indices) return false
+        val activeUrl = lists.getOrNull(active)?.url
+        val item = lists.removeAt(index)
+        lists.add(target, item)
+        active = lists.indexOfFirst { it.url == activeUrl }.coerceAtLeast(0)
+        prefs(c).edit().putBoolean("ranked_playlists", true).apply()
+        persist(c)
+        return true
+    }
     fun allUrls(c: Context): List<String> { ensure(c); return lists.map { it.url } }
 
     /** Xtream address (user and password URL-encoded) or null if a value is missing or invalid. */
@@ -968,7 +993,8 @@ object PlaylistStore {
     /** Further shown playlists (without the active one), in list order. */
     fun extraUrls(c: Context): List<String> {
         ensure(c)
-        return lists.filterIndexed { i, pl -> i != active && key(pl.url) in multi }.map { it.url }
+        return PlaylistPriorityLogic.secondaryIndices(lists.size, active) { key(lists[it].url) in multi }
+            .map { lists[it].url }
     }
 
     fun isShown(i: Int): Boolean = i == active || (i in lists.indices && key(lists[i].url) in multi)
@@ -999,7 +1025,8 @@ object PlaylistStore {
         setItems(emptyList())
         // Read the playlist stored on the device; download only when there is none yet (a switch back must not reload
         // the whole list from the server). Refreshing follows the refresh plan at app start or "Refresh" in the settings.
-        load(c, lists[i].url, false, skipNetworkWhenCached = true)
+        val ok = load(c, lists[i].url, false, skipNetworkWhenCached = true)
+        if (ok && multi.isNotEmpty()) applyMultiQuiet(c)
     }
 
     /**
@@ -1010,6 +1037,40 @@ object PlaylistStore {
     fun switchAsync(c: Context, i: Int) {
         val app = c.applicationContext
         switchScope.launch { switchTo(app, i) }
+    }
+
+    /** A single-source choice drops loaded extras instead of retaining all three catalogues. */
+    fun singleAsync(c: Context, i: Int) {
+        val app = c.applicationContext
+        switchScope.launch {
+            ensure(app)
+            while (loadLock.isLocked) delay(100)
+            if (i !in lists.indices || loadLock.isLocked) return@launch
+            multi = emptySet(); favouritesMerge = false; persist(app)
+            extras.clear()
+            if (i == active && primaryUrl == lists[i].url) {
+                if (!loadLock.tryLock()) return@launch
+                try { withContext(Dispatchers.Default) { rebuild(app) } } finally { loadLock.unlock() }
+            }
+            else switchTo(app, i)
+        }
+    }
+
+    /** Merged favourites keep only matching entries from secondary catalogues in memory. */
+    fun mergeAsync(c: Context, favouritesOnly: Boolean) {
+        val app = c.applicationContext
+        switchScope.launch {
+            ensure(app)
+            while (loadLock.isLocked) delay(100)
+            if (loadLock.isLocked) return@launch
+            val modeChanged = favouritesMerge != favouritesOnly
+            if (modeChanged) extras.clear()
+            favouritesMerge = favouritesOnly
+            lists.indices.filter { it != active }.forEach { setShown(app, it, true) }
+            persist(app)
+            if (modeChanged) applyMode(app) // drop the previous full merge before reading another catalogue
+            applyMultiQuiet(app)
+        }
     }
 
     /** Refresh one saved playlist without changing which playlist is the main one. */
@@ -1187,9 +1248,11 @@ object PlaylistStore {
         if (urls.isEmpty()) { if (extras.isNotEmpty()) { extras.clear(); rebuild(c) }; return }
         heavy = false
         var changed = false
+        val favouriteIds = if (favouritesMerge) Library.favs.toHashSet() else emptySet()
         for (url in urls) {
             if (!network && extras.containsKey(url)) continue
             if (cancelled()) throw CancellationException("abgebrochen")
+            Calm.await()
             if (Mem.heapTight(0.6)) { extraError = "Zu wenig Speicher für eine weitere Playlist auf diesem Gerät."; break }
             phase = "Weitere Playlist wird geladen: " + nameOf(url)
             val r = try {
@@ -1205,9 +1268,24 @@ object PlaylistStore {
                 extraError = nameOf(url) + ": " + MSG_TOO_BIG
                 null
             }
-            if (r != null) { extras[url] = r; changed = true }
+            if (r != null) {
+                val compact = if (favouritesMerge) Extra(r.items.filter { it.id in favouriteIds }, r.epg, r.order) else r
+                if (Mem.heapTight(0.7)) { extraError = "Not enough memory to merge another playlist."; break }
+                extras[url] = compact
+                changed = true
+            }
         }
-        if (changed || extras.keys.any { it !in urls }) rebuild(c)
+        if (changed || extras.keys.any { it !in urls }) {
+            try { rebuild(c) }
+            catch (_: OutOfMemoryError) {
+                extras.clear()
+                Mem.trim(c)
+                extraError = "Not enough memory to merge playlists; showing the main playlist."
+                try { rebuild(c) } catch (_: OutOfMemoryError) {
+                    // Keep the already usable primary catalogue; a failed merge must not crash the app.
+                }
+            }
+        }
     }
 
     private suspend fun loadExtra(c: Context, u: String, network: Boolean): Extra? {
@@ -1260,6 +1338,28 @@ object PlaylistStore {
             return true
         } finally {
             loading = false; heavy = false; job = null
+            loadLock.unlock()
+        }
+    }
+
+    /** Load requested merged sources without replacing the usable primary screen with a loading screen. */
+    suspend fun applyMultiQuiet(c: Context): Boolean {
+        ensure(c)
+        if (primaryUrl == null || !loadLock.tryLock()) return false
+        try {
+            job = currentCoroutineContext()[Job]
+            withContext(BgWork.io) { loadExtras(c, network = false) }
+            return true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: OutOfMemoryError) {
+            extraError = "Not enough memory to show merged playlists."
+            return false
+        } catch (_: Exception) {
+            extraError = "Could not load merged playlists."
+            return false
+        } finally {
+            job = null
             loadLock.unlock()
         }
     }
@@ -1353,8 +1453,7 @@ object PlaylistStore {
             val r = withContext(io) { fromLocal(c, u, allowGz = skipNetworkWhenCached, ask = ask) }
             usedCache = r == Local.OK
         }
-        // Take further simultaneously shown playlists straight from the cache (fast start)
-        if (usedCache) withContext(io) { runCatching { loadExtras(c, network = false) }.onFailure { if (it is CancellationException) throw it } }
+        // Startup presents the primary catalogue first. MainActivity reads merged sources later.
         if (usedCache && skipNetworkWhenCached) {
             if (save) finishSave(c, u)
             return true
@@ -1381,8 +1480,7 @@ object PlaylistStore {
                 val list = parsed.items
                 if (sig(list) != before || !usedCache || b.hidden != shownHidden) show(c, u, list, urls, order, parsed.counts, parsed.bytes, b.hidden)
                 else { primaryEpg = urls; primaryOrder = order; langCounts = parsed.counts; langBytes = parsed.bytes; restartCatchup(c) }
-                // Renew further shown playlists from the server as well
-                loadExtras(c, network = true)
+                // Other subscriptions refresh on their own schedules after the primary load.
                 if (save) finishSave(c, u)
                 askNext = false
                 true

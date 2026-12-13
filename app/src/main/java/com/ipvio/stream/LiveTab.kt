@@ -419,15 +419,16 @@ fun LiveTab(liveAll: List<Item>, groupsAll: Map<String, List<Item>>, favsAll: Li
                         // or activate and load another playlist – without going into the settings.
                         val pls = PlaylistStore.lists.toList()
                         val hasSeveral = pls.size > 1
-                        val opts = (if (hasSeveral) listOf("Merged playlists", "All playlists") else emptyList()) + pls.map { it.name }
+                        val opts = (if (hasSeveral) listOf("Merged favourites", "All playlists") else emptyList()) + pls.map { it.name }
                         val off = if (hasSeveral) 2 else 0
-                        val curIdx = if (hasSeveral && srcK < 0) 0 else {
+                        val curIdx = if (hasSeveral && srcK < 0 && PlaylistStore.multi.isNotEmpty()) (if (PlaylistStore.favouritesMerge) 0 else 1) else {
                             val si = if (hasSeveral) srcK else 0
                             val pi = pls.indices.firstOrNull { PlaylistStore.shownIndex(it) == si } ?: PlaylistStore.active
                             pi + off
                         }
                         val selectedLabel = when {
-                            hasSeveral && srcK < 0 && pls.indices.all { it == PlaylistStore.active || PlaylistStore.isShown(it) } -> "All playlists"
+                            hasSeveral && srcK < 0 && PlaylistStore.multi.isNotEmpty() && PlaylistStore.favouritesMerge -> "Merged favourites"
+                            hasSeveral && srcK < 0 && PlaylistStore.multi.isNotEmpty() -> "All playlists"
                             else -> opts.getOrNull(curIdx).orEmpty()
                         }
                         val lbl = "Playlist: $selectedLabel"
@@ -435,23 +436,21 @@ fun LiveTab(liveAll: List<Item>, groupsAll: Map<String, List<Item>>, favsAll: Li
                             CatRow(lbl, -1, false, Modifier.focusRequester(plFocus), onFocus = {}, onRight = { enterChannels() }, onFav = {}, icon = AIcon.Download, raw = true) { plOpen = true }
                             if (plOpen) OptionPopup(opts, curIdx, { plOpen = false; plBack = true }) { pick ->
                                 plOpen = false; plBack = true
-                                if (hasSeveral && pick == 0) LiveSource.k = -1
+                                if (hasSeveral && pick == 0) {
+                                    LiveSource.k = -1
+                                    PlaylistStore.mergeAsync(ctx, favouritesOnly = true)
+                                }
                                 else if (hasSeveral && pick == 1) {
                                     LiveSource.k = -1
-                                    pls.indices.filter { it != PlaylistStore.active }.forEach { PlaylistStore.setShown(ctx, it, true) }
-                                    plScope.launch { PlaylistStore.applyMulti(ctx) }
+                                    PlaylistStore.mergeAsync(ctx, favouritesOnly = false)
                                 }
                                 else {
                                     val pi = pick - off
-                                    val si = PlaylistStore.shownIndex(pi)
-                                    if (si >= 0) { if (hasSeveral) LiveSource.k = si }
-                                    else {
-                                        LiveSource.k = -1
-                                        PlaylistStore.switchAsync(ctx, pi)
-                                    }
+                                    LiveSource.k = -1
+                                    PlaylistStore.singleAsync(ctx, pi)
                                 }
                                 // The chosen category may not exist in the other playlist: then "All channels"
-                                sel = "ALL"
+                                sel = if (hasSeveral && pick == 0) FAV_CAT else "ALL"
                             }
                         }
                         return@itemsIndexed
@@ -577,7 +576,7 @@ fun LiveTab(liveAll: List<Item>, groupsAll: Map<String, List<Item>>, favsAll: Li
             }
             // With no live channels at all the plain list shows the hint instead of an empty home
             if (sel == "HOME" && live.isNotEmpty()) Box(Modifier.weight(2f).fillMaxHeight().padding(end = 24.dp)) {
-                LiveHome(live, genres.filterKeys { it !in HiddenCats.list }, favs, firstChan, onEditPlaylist, onOpen = { ch, l -> ZapContext.list = l; ZapContext.key = "ALL"; openLiveChannel(ch) })
+                LiveHome(live, genres.filterKeys { it !in HiddenCats.list }, favs, firstChan, onEditPlaylist, onMergedFavourites = { sel = FAV_CAT }, onOpen = { ch, l -> ZapContext.list = l; ZapContext.key = "ALL"; openLiveChannel(ch) })
             } else {
             Column(Modifier.weight(if (phoneUi) 1f else 0.9f).fillMaxHeight().padding(end = if (phoneUi) 8.dp else 24.dp)) {
                 // Own list: rename and delete clearly visible above the channels (before only via long OK on the list)
@@ -599,7 +598,7 @@ fun LiveTab(liveAll: List<Item>, groupsAll: Map<String, List<Item>>, favsAll: Li
                     }
                 }
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
-                    LivePlaylistActions(ctx, onEditPlaylist)
+                    LivePlaylistActions(ctx, onEditPlaylist) { sel = FAV_CAT }
                 }
                 if (phoneUi && phoneCountry != null && phoneCountryGroups.isNotEmpty()) Row(
                     Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically,
@@ -1011,17 +1010,16 @@ fun ReminderCard(r: Reminder, modifier: Modifier, onClose: () -> Unit, onSwitch:
 
 
 @Composable
-private fun RowScope.LivePlaylistActions(ctx: android.content.Context, onEditPlaylist: (Int) -> Unit) {
+private fun RowScope.LivePlaylistActions(ctx: android.content.Context, onEditPlaylist: (Int) -> Unit, onMergedFavourites: () -> Unit) {
     val playlists = PlaylistStore.lists.toList()
     if (playlists.isEmpty()) return
     val hasSeveral = playlists.size > 1
     val offset = if (hasSeveral) 2 else 0
-    val options = (if (hasSeveral) listOf("Merged playlists", "All playlists") else emptyList()) + playlists.map { it.name }
-    val selected = if (hasSeveral && LiveSource.k < 0) {
-        if (playlists.indices.all { it == PlaylistStore.active || PlaylistStore.isShown(it) }) 1 else 0
+    val options = (if (hasSeveral) listOf("Merged favourites", "All playlists") else emptyList()) + playlists.map { it.name }
+    val selected = if (hasSeveral && LiveSource.k < 0 && PlaylistStore.multi.isNotEmpty()) {
+        if (PlaylistStore.favouritesMerge) 0 else 1
     } else (playlists.indices.firstOrNull { PlaylistStore.shownIndex(it) == LiveSource.k } ?: PlaylistStore.active) + offset
     val target = if (LiveSource.k >= 0) playlists.indices.firstOrNull { PlaylistStore.shownIndex(it) == LiveSource.k } ?: PlaylistStore.active else PlaylistStore.active
-    val scope = rememberCoroutineScope()
     var switchOpen by remember { mutableStateOf(false) }
     PillButton("Update playlist") { PlaylistStore.refreshAsync(ctx, target) }
     PillButton("Switch playlist") { switchOpen = true }
@@ -1032,17 +1030,19 @@ private fun RowScope.LivePlaylistActions(ctx: android.content.Context, onEditPla
     if (switchOpen) OptionPopup(options, selected, { switchOpen = false }) { index ->
         switchOpen = false
         when {
-            hasSeveral && index == 0 -> LiveSource.k = -1
+            hasSeveral && index == 0 -> {
+                LiveSource.k = -1
+                onMergedFavourites()
+                PlaylistStore.mergeAsync(ctx, favouritesOnly = true)
+            }
             hasSeveral && index == 1 -> {
                 LiveSource.k = -1
-                playlists.indices.filter { it != PlaylistStore.active }.forEach { PlaylistStore.setShown(ctx, it, true) }
-                scope.launch { PlaylistStore.applyMulti(ctx) }
+                PlaylistStore.mergeAsync(ctx, favouritesOnly = false)
             }
             else -> {
                 val playlistIndex = index - offset
-                val sourceIndex = PlaylistStore.shownIndex(playlistIndex)
-                if (sourceIndex >= 0) LiveSource.k = if (hasSeveral) sourceIndex else -1
-                else { LiveSource.k = -1; PlaylistStore.switchAsync(ctx, playlistIndex) }
+                LiveSource.k = -1
+                PlaylistStore.singleAsync(ctx, playlistIndex)
             }
         }
     }
@@ -1050,7 +1050,7 @@ private fun RowScope.LivePlaylistActions(ctx: android.content.Context, onEditPla
 
 /** Start in the Live TV area: last watched, favorites and a row of channels per genre. */
 @Composable
-private fun LiveHome(live: List<Item>, genres: Map<String, List<Item>>, favs: List<Item>, firstReq: FocusRequester, onEditPlaylist: (Int) -> Unit, onOpen: (Item, List<Item>) -> Unit) {
+private fun LiveHome(live: List<Item>, genres: Map<String, List<Item>>, favs: List<Item>, firstReq: FocusRequester, onEditPlaylist: (Int) -> Unit, onMergedFavourites: () -> Unit, onOpen: (Item, List<Item>) -> Unit) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     var listMode by remember(ctx) { mutableStateOf(Profiles.sp(ctx, "ipvio_live").getBoolean("home_list_view", false)) }
     val byId = remember(live) { live.associateBy { it.id } }
@@ -1073,7 +1073,7 @@ private fun LiveHome(live: List<Item>, genres: Map<String, List<Item>>, favs: Li
                         listMode = true
                         Profiles.sp(ctx, "ipvio_live").edit().putBoolean("home_list_view", true).apply()
                     }
-                    LivePlaylistActions(ctx, onEditPlaylist)
+                    LivePlaylistActions(ctx, onEditPlaylist, onMergedFavourites)
                 }
             }
         }

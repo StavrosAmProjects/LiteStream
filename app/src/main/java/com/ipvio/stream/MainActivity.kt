@@ -237,12 +237,18 @@ private fun AppContent() {
     LaunchedEffect(Unit) {
         withContext(Dispatchers.IO) { General.cleanupLegacy(ctx) }
         if (resumeAdd) return@LaunchedEffect
-        PlaylistStore.savedUrl(ctx)?.let { u ->
+        PlaylistStore.startupUrl(ctx)?.let { u ->
             val alreadyLoaded = PlaylistStore.shownUrl == u && PlaylistStore.channels.isNotEmpty()
             val skip = !SettingsLogic.refreshDue(PlaylistRefresh.effective(ctx, u), PlaylistRefresh.lastFor(ctx, u), System.currentTimeMillis(), General.zone())
             if (!alreadyLoaded || !skip) {
                 val ok = PlaylistStore.load(ctx, u, false, skip)
                 if (ok && !skip) PlaylistRefresh.markFor(ctx, u)
+            }
+            // The first playlist is ready before merged sources are read on the background dispatcher.
+            if (PlaylistStore.extraUrls(ctx).isNotEmpty()) {
+                delay(3_000)
+                Calm.await()
+                PlaylistStore.applyMultiQuiet(ctx)
             }
             delay(20_000)
             Calm.await()
