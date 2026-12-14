@@ -115,6 +115,13 @@ object HomeCountryShortcuts {
         items = (items + HomeCountryShortcut(code, group)).distinct().takeLast(12)
         Profiles.sp(ctx, "ipvio_homelayout").edit().putString("country_shortcuts", HomeCountryShortcutLogic.encode(items)).apply()
     }
+    fun remove(ctx: Context, code: String, group: String?) {
+        items = items.filterNot { it.code == code && it.group == group }
+        Profiles.sp(ctx, "ipvio_homelayout")
+            .edit()
+            .putString("country_shortcuts", HomeCountryShortcutLogic.encode(items))
+            .apply()
+    }
 }
 
 private val BOOMER_BLOCKS = listOf(
