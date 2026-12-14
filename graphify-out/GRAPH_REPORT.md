@@ -1,4 +1,4 @@
-# Graph Report - LiteStream  (2026-12-13)
+# Graph Report - repo  (2026-12-14)
 
 ## Corpus Check
 - cluster-only mode — file stats not available
@@ -9,7 +9,7 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `7f6bd35f`
+- Built from commit: `f24aa59a`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -1052,7 +1052,7 @@ _Questions this graph is uniquely positioned to answer:_
 - **Should `Community 0` be split into smaller, more focused modules?**
   _Cohesion score 0.05212716222533895 - nodes in this community are weakly interconnected._
 - **Why does `Text()` connect `Community 27` to `Community 0`, `Community 4`, `Community 5`, `Community 6`, `Community 135`, `Community 11`, `Community 20`, `Community 150`, `Community 23`, `Community 22`, `Community 152`, `Community 155`, `Community 29`, `Community 30`, `Community 33`, `Community 165`, `Community 44`, `Community 49`, `Community 51`, `Community 181`, `Community 58`, `Community 59`, `Community 62`, `Community 63`, `Community 70`, `Community 74`, `Community 77`, `Community 208`, `Community 83`, `Community 88`, `Community 95`, `Community 100`, `Community 104`, `Community 234`, `Community 107`, `Community 115`, `Community 119`, `Community 125`?**
-  _High betweenness centrality (0.119) - this node is a cross-community bridge._
+  _High betweenness centrality (0.121) - this node is a cross-community bridge._
 - **Are the 206 inferred relationships involving `Text()` (e.g. with `AddPlaylistScreen()` and `HostHealthLine()`) actually correct?**
   _`Text()` has 206 INFERRED edges - model-reasoned connections that need verification._
 - **Should `Community 1` be split into smaller, more focused modules?**
