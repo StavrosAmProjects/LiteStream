@@ -1,0 +1,1116 @@
+package com.ipvio.stream
+
+import android.widget.Toast
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.runtime.*
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import coil.compose.AsyncImage
+
+object ZapContext {
+    var list: List<Item> = emptyList()
+    /** Category from which playback was started (e.g. own channel list "L:3") – the player shows it when switching channels. */
+    var key: String? = null
+}
+
+/** Time focus must rest on a category before the TV channel column is rebuilt. */
+private const val CATEGORY_DWELL_MS = 220L
+
+/** Remembers the last chosen category / list in Live TV (also across a restart). */
+object LiveMemory {
+    @Volatile private var privateSel: String? = null
+    fun sel(c: android.content.Context): String? = privateSel ?: Profiles.sp(c, "ipvio_live").getString("sel", null)
+    fun setSel(c: android.content.Context, k: String) {
+        if (PrivateCats.isPrivate(Kind.LIVE, k)) { privateSel = k; return }
+        privateSel = null
+        Profiles.sp(c, "ipvio_live").edit().putString("sel", k).apply()
+    }
+}
+
+/** Entering a name (new channel list, rename). */
+private class NameAsk(val title: String, val initial: String, val onSave: (String) -> Unit)
+
+/** Chosen source in Live TV with several playlists (-1 = all), valid for the running session. */
+object LiveSource {
+    var k by mutableIntStateOf(-1)
+}
+
+/** Held Up/Down key in the channel list: time of the last repeat event (plain field, not state, so writing it never recomposes). */
+object LiveHold {
+    @Volatile var lastRepeat = 0L
+    /** True while the key is held (a repeat arrived within the last 300 ms). */
+    fun active(): Boolean = android.os.SystemClock.uptimeMillis() - lastRepeat < 300
+    /** Time of the last repeat that was let through to the list (key-repeat throttle). */
+    @Volatile var lastStep = 0L
+}
+
+/**
+ * While Up/Down is held, the list jumps to the focused row at once instead of animating every step: the scroll animation of
+ * one step takes longer than the pause between two held steps, so the list was animating without a break while new rows
+ * were built. Single key presses keep the soft scrolling. Does nothing when the row is already fully visible.
+ */
+internal suspend fun holdJump(state: LazyListState, index: Int) {
+    if (!LiveHold.active()) return
+    val info = state.layoutInfo
+    val row = info.visibleItemsInfo.firstOrNull { it.index == index } ?: return
+    val peek = 90   // same margin as the app-wide soft scrolling
+    if (row.offset < info.viewportStartOffset) state.scrollToItem(index, -peek)
+    else if (row.offset + row.size > info.viewportEndOffset) state.scrollToItem(index, -(info.viewportEndOffset - peek - row.size).coerceAtLeast(0))
+}
+
+/** Last read recordings (session only), shown while the folder is read again in the background. */
+private object LiveRecCache {
+    @Volatile var items: List<Item> = emptyList()
+}
+
+/** Reads the focused channel only here, so a focus change recomposes the backdrop and not the whole Live TV tab. */
+@Composable
+private fun FocusedBackdrop(focused: State<Item?>, modifier: Modifier) { LiveBackdrop(focused.value, modifier) }
+
+@Composable
+private fun FocusedNowPanel(focused: State<Item?>, fallback: Item?, compact: Boolean = false) { LiveNowPanel(focused.value ?: fallback, compact = compact) }
+
+@Composable
+fun LiveTab(liveAll: List<Item>, groupsAll: Map<String, List<Item>>, favsAll: List<Item>, onOpen: (Item) -> Unit, onPlayNow: (Item) -> Unit = onOpen, onEditPlaylist: (Int) -> Unit = {}) {
+    val ctx = LocalContext.current
+    val config = LocalConfiguration.current
+    val phoneUi = config.screenWidthDp < 900 || config.screenHeightDp > config.screenWidthDp
+    // Several playlists: switch source with one press (All → Playlist 1 → Playlist 2 → …)
+    val srcNames = PlaylistStore.sourceNames
+    var plOpen by remember { mutableStateOf(false) }
+    var plBack by remember { mutableStateOf(false) }
+    val plFocus = remember { FocusRequester() }
+    // After closing the selection bring the focus back to the row (otherwise it gets lost)
+    LaunchedEffect(plBack) { if (plBack) { plBack = false; runCatching { plFocus.requestFocus() } } }
+    val plScope = rememberCoroutineScope()
+    val srcK = if (LiveSource.k in srcNames.indices && srcNames.size > 1) LiveSource.k else -1
+    val providerUrls = remember(PlaylistStore.shownUrl, srcNames) { listOfNotNull(PlaylistStore.shownUrl) + PlaylistStore.extraUrls(ctx) }
+    val orderPrefs = remember { ctx.applicationContext.getSharedPreferences("ipvio_live_order", android.content.Context.MODE_PRIVATE) }
+    var manualOrder by remember { mutableStateOf(runCatching {
+        val a = org.json.JSONArray(orderPrefs.getString("moves", "[]"))
+        List(a.length()) { i -> a.getJSONArray(i).let { LiveChannelOrderLogic.Move(it.getString(0), it.getInt(1)) } }
+    }.getOrDefault(emptyList())) }
+    val orderedSource = remember(liveAll, manualOrder) { LiveChannelOrderLogic.apply(liveAll, manualOrder) }
+    val orderRank = remember(orderedSource) { orderedSource.withIndex().associate { LiveChannelOrderLogic.key(it.value) to it.index } }
+    var filterRevision by remember { mutableIntStateOf(0) }
+    val savedFilters = remember(providerUrls, filterRevision) { providerUrls.map { CountryFilterStore.read(ctx, it) } }
+    val allProvidersUnfiltered = savedFilters.all { it == null }
+    val filteredAll = remember(orderedSource, savedFilters) { CountryFilterLogic.filterSources(orderedSource, savedFilters) }
+    val live = remember(filteredAll, srcK, PrivateCats.version) { PrivateCats.visible(if (srcK < 0) filteredAll else filteredAll.filter { it.src == srcK }) }
+    val groups = remember(groupsAll, srcK, allProvidersUnfiltered, savedFilters, orderRank, PrivateCats.version) {
+        if (srcK < 0 && allProvidersUnfiltered) LinkedHashMap<String, List<Item>>().also { m ->
+            groupsAll.forEach { (g, entries) -> m[g] = entries.sortedBy { orderRank[LiveChannelOrderLogic.key(it)] ?: Int.MAX_VALUE } }
+        } else LinkedHashMap<String, List<Item>>().also { m ->
+            for ((g, entries) in groupsAll) {
+                val sourceEntries = if (srcK < 0) entries else entries.filter { it.src == srcK }
+                val visible = if (allProvidersUnfiltered) sourceEntries else CountryFilterLogic.filterSources(sourceEntries, savedFilters)
+                if (visible.isNotEmpty()) m[g] = visible.sortedBy { orderRank[LiveChannelOrderLogic.key(it)] ?: Int.MAX_VALUE }
+            }
+        }
+    }
+    // Smart Live TV playlists share the existing opt-in; provider categories remain available by default.
+    val smartGenresEnabled = AppSettings.ipvioFilter
+    val genres = remember(live, smartGenresEnabled) { if (smartGenresEnabled) LiveGenre.split(live) else emptyMap() }
+    val favs = remember(favsAll, srcK, PrivateCats.version) { PrivateCats.visible(if (srcK < 0) favsAll else favsAll.filter { it.src == srcK }) }
+    CatFavs.init(ctx)
+    ChannelLists.init(ctx)
+    remember { LiveQuality.init(ctx) }
+    // Last chosen category / list (round 14): the same one again after Back from the player and after a restart
+    // The tab opens on "Start" (home), except when coming back from a stream: then the last category with its channel list.
+    // LastFocus.pending is set exactly in that case (MainActivity, back from the player).
+    var sel by remember { mutableStateOf(if (LastFocus.pending != null) LiveMemory.sel(ctx) ?: "HOME" else "HOME") }
+    var hot by remember { mutableStateOf(sel) }
+    LaunchedEffect(sel) { if (hot != sel) hot = sel }
+    LaunchedEffect(hot) {
+        val target = hot
+        if (!phoneUi && target != sel) {
+            kotlinx.coroutines.delay(CATEGORY_DWELL_MS)
+            if (hot == target) {
+                sel = target
+                LiveMemory.setSel(ctx, target)
+            }
+        }
+    }
+    HiddenCats.init(ctx)
+    CatOrder.init(ctx)
+    // Channel name search ("SEARCH" entry): text is kept while the tab is open
+    var query by remember { mutableStateOf("") }
+    var showMulti by remember { mutableStateOf(false) }
+    var countryBrowse by remember { mutableStateOf(false) }
+    var phoneNavOpen by remember { mutableStateOf(false) }
+    var phoneSelected by remember { mutableStateOf<Item?>(null) }
+    var phoneCountry by remember { mutableStateOf<String?>(null) }
+    var phoneGroup by remember { mutableStateOf<String?>(null) }
+    var phoneGroupMenu by remember { mutableStateOf(false) }
+    var channelOrderMenu by remember { mutableStateOf(false) }
+    var lastChannel by remember { mutableStateOf<Item?>(null) }
+    var countryFilterEditor by remember { mutableStateOf(false) }
+    if (showMulti) MultiViewScreen(live) { showMulti = false }
+    val searchReq = remember { FocusRequester() }
+    // First key of the on-screen keyboard shown in the search (right side)
+    val kbFirst = remember { FocusRequester() }
+    val favCats = CatFavs.list.filter { it in groups && it !in HiddenCats.list }
+    val myLists = ChannelLists.lists.toList()
+    // Only built when an own channel list needs it (thousands of channels, not needed for opening the tab)
+    val byIdLazy = remember(live) { lazy { live.associateBy { it.id } } }
+    // Order: favorites, own channel lists, "New channel list", all channels, categories
+    // Recordings (round 20): own category as soon as there are any
+    // Reading the recordings folder (also USB storage) is file I/O: done in the background, the last result shows meanwhile
+    val recs by produceState(LiveRecCache.items, Recorder.active.size, sel == "REC") {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Recorder.list(ctx).map { Recorder.itemOf(it) } }
+        LiveRecCache.items = value
+    }
+    val names = (if (PlaylistStore.lists.size > 1) listOf("PL") else emptyList()) + favCats + listOf("COUNTRIES", "HOME", "GUIDE", "SEARCH", "MULTI", FAV_CAT) + (if (recs.isNotEmpty()) listOf("REC") else emptyList()) + myLists.map { ChannelListLogic.key(it) } + listOf("NEW", "ALL") + CatOrder.sorted(CatOrder.LIVE, groups.keys.toList()).filter { it !in favCats && it !in HiddenCats.list } + genres.keys.filter { it !in HiddenCats.list } + (if (HiddenCats.list.any { it in groups || it in genres }) listOf("HIDDEN") else emptyList())
+    val catKeys = remember(names) { val seen = HashSet<String>(); names.mapIndexed { i, n -> if (seen.add(n)) n else "$n#$i" } }
+    val curList = ChannelLists.byKey(sel)
+    // Own list currently being filled (OK on a channel adds it); declared early because bundling depends on it
+    var addTo by remember { mutableStateOf<Int?>(null) }
+    // Adding channels opens the name search (stays open: add several channels, change the search text in between)
+    var addFocusTick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(addFocusTick) { if (addFocusTick > 0) { kotlinx.coroutines.delay(300); runCatching { kbFirst.requestFocus() } } }
+    // Name search in the background: typing stays smooth, the previous hits stay visible until the new ones are there
+    val searchOn = sel == "SEARCH"
+    val searchRes by produceState(if (addTo != null && query.isBlank()) live else emptyList(), live, query, addTo, searchOn) {
+        if (!searchOn) return@produceState
+        // Short pause while typing: a new letter cancels the pending search instead of queueing a full pass over all channels
+        if (query.isNotBlank()) kotlinx.coroutines.delay(120)
+        value = if (addTo != null && query.isBlank()) live
+            else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { ChannelSearch.filter(live, query) }
+    }
+    val phoneCountryGroups = remember(groups, phoneCountry) {
+        phoneCountry?.let { code -> groups.keys.filter { name -> groups[name].orEmpty().any { CountryBrowseLogic.countryCode(it) == code } } }.orEmpty()
+    }
+    LaunchedEffect(phoneCountry) { phoneGroup = null }
+    val phoneCountryChannels = remember(live, phoneCountry, phoneGroup) {
+        phoneCountry?.let { code -> live.filter { CountryBrowseLogic.countryCode(it) == code && (phoneGroup == null || it.group == phoneGroup) } }
+    }
+    val rawList = when {
+        phoneCountryChannels != null -> phoneCountryChannels
+        sel == FAV_CAT -> favs
+        sel == "ALL" -> live
+        sel == "SEARCH" -> searchRes
+        sel == "HOME" -> emptyList()
+        LiveGenre.isGenreKey(sel) -> genres[sel].orEmpty()
+        sel == "REC" -> recs
+        curList != null -> ChannelListLogic.resolve(curList, byIdLazy.value)
+        else -> groups[sel].orEmpty()
+    }
+    // Quality variants of one channel as a single row (not in favorites, own lists, recordings or while filling a list)
+    val bundleOn = General.bundleLive && sel != FAV_CAT && sel != "REC" && curList == null && addTo == null
+    var bundleRevision by remember { mutableIntStateOf(0) }
+    val bundleExclusions = remember(providerUrls, bundleRevision) {
+        providerUrls.flatMapIndexed { index, url -> LiveBundleExceptions.read(ctx, url).map { "$index|$it" } }.toSet()
+    }
+    val bundled = remember(rawList, bundleOn, bundleExclusions) { if (bundleOn) LiveBundleLogic.bundle(rawList, bundleExclusions) else null }
+    val list = bundled?.list ?: rawList
+    val variantsOf = bundled?.variants.orEmpty()
+    // requestFocus() returns false (no exception) when the row is not composed (scrolled away). Check that result,
+    // otherwise runCatching reports success and no retry happens.
+    fun focusOk(r: FocusRequester): Boolean = runCatching { r.requestFocus() }.getOrDefault(false)
+    val firstChan = remember { FocusRequester() }
+    // Back from the player: the last watched channel gets the focus (not the sidebar)
+    val chanState = remember { LazyListState() }
+    LaunchedEffect(phoneCountry, phoneGroup) { runCatching { chanState.scrollToItem(0) } }
+    val restoreReq = remember { FocusRequester() }
+    val restoreId = remember { LastFocus.pending }
+    LaunchedEffect(Unit) {
+        val id = restoreId ?: return@LaunchedEffect
+        val i = list.indexOfFirst { it.id == id }
+        if (i < 0) return@LaunchedEffect
+        runCatching { chanState.scrollToItem(maxOf(i - 2, 0)) }
+        repeat(15) {
+            kotlinx.coroutines.delay(80)
+            if (focusOk(restoreReq)) { LastFocus.pending = null; return@LaunchedEffect }
+        }
+    }
+    var askDelete by remember { mutableStateOf(false) }
+    val catState = remember { LazyListState() }
+    // Focus is in the channel list (set by enterChannels, cleared when the focus goes back to the categories)
+    var inChannels by remember { mutableStateOf(false) }
+    LaunchedEffect(names, sel) { if (sel !in names) { sel = "ALL"; LiveMemory.setSel(ctx, "ALL"); inChannels = false } }
+    // Like Movies/Series ("Mit Hoch/Runter verschieben"): the category floats, Up/Down move it, OK or Back puts it down
+    var floatingCat by remember { mutableStateOf<String?>(null) }
+    // Issue 15: Right (like OK) on a category enters the channel list. The first row is not composed when the list is still
+    // scrolled from another category; then scroll to the top first and focus it once it is laid out.
+    fun enterChannels() {
+        inChannels = true
+        if (!phoneUi && sel != hot) {
+            sel = hot
+            LiveMemory.setSel(ctx, hot)
+            plScope.launch {
+                kotlinx.coroutines.delay(40)
+                runCatching { chanState.scrollToItem(0) }
+                repeat(15) { kotlinx.coroutines.delay(30); if (focusOk(firstChan)) return@launch }
+            }
+            return
+        }
+        if (focusOk(firstChan)) return
+        plScope.launch {
+            runCatching { chanState.scrollToItem(0) }
+            repeat(10) { kotlinx.coroutines.delay(30); if (focusOk(firstChan)) return@launch }
+        }
+    }
+    fun tapCategory(name: String) {
+        if (name == "COUNTRIES") { countryBrowse = true; return }
+        hot = name
+        phoneCountry = null
+        phoneGroup = null
+        if (name == sel) { enterChannels(); return }
+        sel = name
+        LiveMemory.setSel(ctx, name)
+        inChannels = true
+        plScope.launch {
+            kotlinx.coroutines.delay(80)
+            runCatching { chanState.scrollToItem(0) }
+            repeat(15) { kotlinx.coroutines.delay(50); if (focusOk(firstChan)) return@launch }
+        }
+    }
+    // Issue 14: Left from the channel list goes back to the chosen category, not to whatever row is next to the focused channel.
+    // The chosen row may be scrolled out of the category column: bring it into view first. False = let the default handle it.
+    fun backToCategory(): Boolean {
+        inChannels = false
+        val idx = names.indexOf(hot)
+        if (idx < 0) return false
+        if (catState.layoutInfo.visibleItemsInfo.any { it.index == idx } && focusOk(ContentFocus.req)) return true
+        plScope.launch {
+            runCatching { catState.scrollToItem(maxOf(idx - 3, 0)) }
+            repeat(10) { kotlinx.coroutines.delay(30); if (focusOk(ContentFocus.req)) return@launch }
+        }
+        return true
+    }
+    // Focus is in the channel list: BACK goes to the chosen category like Left does, instead of opening the sidebar.
+    // Not while an own list is being filled (there BACK finishes adding, see BackHandler below).
+    androidx.activity.compose.BackHandler(enabled = inChannels && addTo == null) { backToCategory() }
+    // Floating category: Back puts it down (does not leave the tab)
+    androidx.activity.compose.BackHandler(enabled = floatingCat != null) { floatingCat = null }
+    // Keep the floating category in view while it moves (moving to the top or bottom jumps far)
+    LaunchedEffect(names, floatingCat) {
+        val f = floatingCat ?: return@LaunchedEffect
+        val j = names.indexOf(f)
+        if (j >= 0 && catState.layoutInfo.visibleItemsInfo.none { it.index == j }) runCatching { catState.scrollToItem(maxOf(j - 3, 0)) }
+    }
+    var ask by remember { mutableStateOf<NameAsk?>(null) }
+    SideEffect { ContentFocus.tab = 3 }
+    // Selection points to a deleted list: back to "All channels"
+    LaunchedEffect(sel, myLists.size) { if (ChannelListLogic.idOfKey(sel) != null && curList == null) sel = "ALL" }
+
+    // Add a channel to an own list: in "All channels"/categories OK adds the channel (instead of starting it)
+    val addList = addTo?.let { id -> myLists.firstOrNull { it.id == id } }
+    fun finishAdd() { val id = addTo; addTo = null; if (id != null) sel = ChannelListLogic.PREFIX + id }
+    androidx.activity.compose.BackHandler(enabled = addList != null) { finishAdd() }
+
+    // Without a window and without a keyboard: the list is created right away with a default name (renaming works any time)
+    fun newList(first: String?) {
+        val id = ChannelLists.create(ctx, Lang.tr("Senderliste " + (myLists.size + 1)), first)
+        sel = ChannelListLogic.PREFIX + id
+        if (first == null) Toast.makeText(ctx, Lang.tr("Liste angelegt. Mit „Sender hinzufügen“ füllen."), Toast.LENGTH_SHORT).show()
+    }
+
+    // Round 17b: the selected channel determines the background and the big display on the right ("What is on now")
+    // Kept as State and read only in FocusedBackdrop / FocusedNowPanel (see there)
+    val focusedState = remember { mutableStateOf<Item?>(null) }
+    val flagChannel = lastChannel ?: focusedState.value ?: list.firstOrNull()
+    fun saveMovedChannel(item: Item, delta: Int) {
+        manualOrder = LiveChannelOrderLogic.move(liveAll, manualOrder, LiveChannelOrderLogic.key(item), delta)
+        val encoded = org.json.JSONArray().apply { manualOrder.forEach { put(org.json.JSONArray().put(it.key).put(it.delta)) } }
+        orderPrefs.edit().putString("moves", encoded.toString()).apply()
+    }
+    fun openLiveChannel(item: Item, rememberSelection: String = sel) {
+        lastChannel = item
+        LiveMemory.setSel(ctx, rememberSelection)
+        if (phoneUi) phoneSelected = item else onOpen(item)
+    }
+    // 17c: switch only after a short dwell (no loading of logo and program while paging quickly)
+    var focusTarget by remember { mutableStateOf<Item?>(null) }
+    // snapshotFlow instead of LaunchedEffect(focusTarget): reading the state in composition would recompose the whole tab on every focus move
+    // (held Down key = dozens of recompositions per second on a Fire TV stick)
+    LaunchedEffect(Unit) {
+        snapshotFlow { focusTarget }.collectLatest { t -> if (focusedState.value != null) kotlinx.coroutines.delay(300); focusedState.value = t }
+    }
+    Box(Modifier.fillMaxSize()) {
+        FocusedBackdrop(focusedState, Modifier.fillMaxSize())
+        Row(Modifier.fillMaxSize().padding(top = 20.dp)) {
+            if (phoneUi) {
+                val countries = remember(live, CountryBrowseOrder.version) { CountryBrowseOrder.sorted(CountryBrowseLogic.project(live)) }
+                LazyColumn(Modifier.width(50.dp).fillMaxHeight().padding(start = 4.dp, top = 8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    item(key = "all-countries") {
+                        CountryFlagButton("🌍", false, "Browse countries and categories", onClick = { phoneNavOpen = true }, onLongClick = { channelOrderMenu = true })
+                    }
+                    item(key = "all-channels") {
+                        CountryFlagButton("All", phoneCountry == null, "All channels", onClick = {
+                            phoneCountry = null
+                            sel = "ALL"
+                        }, onLongClick = { channelOrderMenu = true })
+                    }
+                    itemsIndexed(countries, key = { _, country -> country.code }) { _, country ->
+                        CountryFlagButton(CountryBrowseLogic.flagEmoji(country.code), phoneCountry == country.code, country.name, onClick = {
+                            phoneCountry = country.code
+                            sel = "ALL"
+                        }, onLongClick = { channelOrderMenu = true })
+                    }
+                }
+                if (channelOrderMenu) OptionPopup(listOf("Move channel up", "Move channel down"), -1, { channelOrderMenu = false }) { move ->
+                    channelOrderMenu = false
+                    flagChannel?.let { saveMovedChannel(it, if (move == 0) -1 else 1) }
+                }
+            } else LazyColumn(Modifier.width(270.dp).fillMaxHeight().padding(start = 24.dp, end = 8.dp), state = catState, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                // Stable keys: after moving a category, focus and menu state move with the row (duplicates get an index suffix)
+                itemsIndexed(names, key = { i, n -> catKeys.getOrElse(i) { "$n#$i" } }) { _, n ->
+                    val ml = ChannelLists.byKey(n)
+                    if (n == "GUIDE") {
+                        // TV guide as in the design: starts the last watched (otherwise first) channel of the selection and opens the guide
+                        CatRow("TV-Guide", -1, false, Modifier, onFocus = {}, onRight = { enterChannels() }, onFav = {}, icon = AIcon.Grid) {
+                            val src = list.ifEmpty { live }
+                            val ch = History.ids.firstNotNullOfOrNull { id -> src.firstOrNull { it.id == id && !ParentalLogic.isAdult(it.group, it.title) } } ?: src.firstOrNull()
+                            if (ch != null) { ZapContext.list = src; ZapContext.key = sel; AppNav.openGuide = true; onOpen(ch) }
+                        }
+                        return@itemsIndexed
+                    }
+                    if (n == "MULTI") {
+                        CatRow(Lang.tr("Mehrfachansicht"), -1, false, Modifier, onFocus = {}, onRight = { enterChannels() }, onFav = {}, icon = AIcon.Layers, raw = true) { showMulti = true }
+                        return@itemsIndexed
+                    }
+                    if (n == "SEARCH") {
+                        CatRow(
+                            Lang.tr("Sender suchen") + if (query.isNotBlank()) ": $query" else "", -1, hot == "SEARCH",
+                            if (hot == "SEARCH") Modifier.focusRequester(ContentFocus.req) else Modifier,
+                            onFocus = { hot = "SEARCH"; sel = "SEARCH" },
+                            onRight = { runCatching { kbFirst.requestFocus() } },
+                            onFav = {}, icon = AIcon.Edit, raw = true
+                        ) { runCatching { kbFirst.requestFocus() } }
+                        return@itemsIndexed
+                    }
+                    if (n == "PL") {
+                        // Choose playlist (round 22): "All" (with several shown), filter one of the shown sources
+                        // or activate and load another playlist – without going into the settings.
+                        val pls = PlaylistStore.lists.toList()
+                        val hasSeveral = pls.size > 1
+                        val opts = (if (hasSeveral) listOf("Merged favourites", "All playlists") else emptyList()) + pls.mapIndexed { i, pl -> "#${i + 1} · ${pl.name}" }
+                        val off = if (hasSeveral) 2 else 0
+                        val curIdx = if (hasSeveral && srcK < 0 && PlaylistStore.multi.isNotEmpty()) (if (PlaylistStore.favouritesMerge) 0 else 1) else {
+                            val si = if (hasSeveral) srcK else 0
+                            val pi = pls.indices.firstOrNull { PlaylistStore.shownIndex(it) == si } ?: PlaylistStore.active
+                            pi + off
+                        }
+                        val selectedLabel = when {
+                            hasSeveral && srcK < 0 && PlaylistStore.multi.isNotEmpty() && PlaylistStore.favouritesMerge -> "Merged favourites"
+                            hasSeveral && srcK < 0 && PlaylistStore.multi.isNotEmpty() -> "All playlists"
+                            else -> opts.getOrNull(curIdx).orEmpty()
+                        }
+                        val lbl = "Playlist: $selectedLabel"
+                        Box {
+                            CatRow(lbl, -1, false, Modifier.focusRequester(plFocus), onFocus = {}, onRight = { enterChannels() }, onFav = {}, icon = AIcon.Download, raw = true) { plOpen = true }
+                            if (plOpen) OptionPopup(opts, curIdx, { plOpen = false; plBack = true }) { pick ->
+                                plOpen = false; plBack = true
+                                if (hasSeveral && pick == 0) {
+                                    LiveSource.k = -1
+                                    PlaylistStore.mergeAsync(ctx, favouritesOnly = true)
+                                }
+                                else if (hasSeveral && pick == 1) {
+                                    LiveSource.k = -1
+                                    PlaylistStore.mergeAsync(ctx, favouritesOnly = false)
+                                }
+                                else {
+                                    val pi = pick - off
+                                    LiveSource.k = -1
+                                    PlaylistStore.singleAsync(ctx, pi)
+                                }
+                                // The chosen category may not exist in the other playlist: then "All channels"
+                                sel = if (hasSeveral && pick == 0) FAV_CAT else "ALL"
+                            }
+                        }
+                        return@itemsIndexed
+                    }
+                    if (n == "SRC") {
+                        val lbl = Lang.tr("Quelle") + ": " + (if (srcK < 0) Lang.tr("Alle") else srcNames[srcK])
+                        CatRow(lbl, -1, false, Modifier, onFocus = {}, onRight = { enterChannels() }, onFav = {}, icon = AIcon.Sliders, raw = true) {
+                            LiveSource.k = if (srcK + 1 >= srcNames.size) -1 else srcK + 1
+                            // The chosen category may not exist in the other source: then "All channels"
+                            if (sel != FAV_CAT && sel != "ALL" && ChannelLists.byKey(sel) == null) sel = "ALL"
+                        }
+                        return@itemsIndexed
+                    }
+                    if (n == "HIDDEN") {
+                        var hidMenu by remember { mutableStateOf(false) }
+                        val hid = HiddenCats.list.filter { it in groups || it in genres }
+                        Box {
+                            CatRow(Lang.tr("Ausgeblendete") + " (" + hid.size + ")", -1, false, Modifier, onFocus = {}, onRight = {}, onFav = {}, icon = AIcon.Sliders, raw = true) { hidMenu = true }
+                            if (hidMenu) OptionPopup(listOf("Alle wieder einblenden") + hid.map { LiveGenre.byKey(it)?.label ?: it }, -1, { hidMenu = false }) { i ->
+                                hidMenu = false
+                                if (i == 0) HiddenCats.showAll(ctx) else HiddenCats.show(ctx, hid[i - 1])
+                            }
+                        }
+                        return@itemsIndexed
+                    }
+                    if (n == "NEW") {
+                        CatRow("Neue Senderliste", -1, false, Modifier, onFocus = {}, onRight = { enterChannels() }, onFav = {}, icon = AIcon.Plus) { newList(null) }
+                        return@itemsIndexed
+                    }
+                    val label = when {
+                        n == "COUNTRIES" -> "Länder"
+                        n == FAV_CAT -> "Favoriten"
+                        n == "HOME" -> "Start"
+                        n == "ALL" -> "Alle Sender"
+                        n == "REC" -> "Aufnahmen"
+                        LiveGenre.isGenreKey(n) -> LiveGenre.byKey(n)?.label ?: n
+                        ml != null -> ml.name
+                        else -> n
+                    }
+                    val icon = when {
+                        n == FAV_CAT || n in CatFavs.list -> AIcon.Star
+                        n == "REC" -> AIcon.Download
+                        n == "HOME" -> AIcon.Live
+                        LiveGenre.isGenreKey(n) -> AIcon.Live
+                        ml != null -> AIcon.Lists
+                        else -> null
+                    }
+                    val count = when {
+                        n == FAV_CAT -> favs.size
+                        n == "ALL" -> live.size
+                        n == "HOME" || n == "COUNTRIES" -> 0
+                        n == "REC" -> recs.size
+                        LiveGenre.isGenreKey(n) -> genres[n]?.size ?: 0
+                        ml != null -> ChannelListLogic.resolve(ml, byIdLazy.value).size
+                        else -> groups[n]?.size ?: 0
+                    }
+                    var listMenu by remember { mutableStateOf(false) }
+                    var catMenu by remember { mutableStateOf(false) }
+                    var genMenu by remember { mutableStateOf(false) }
+                    val plainCat = ml == null && n != FAV_CAT && n != "ALL" && n != "REC" && n != "HOME" && !LiveGenre.isGenreKey(n) && groups.containsKey(n)
+                    Box {
+                        CatRow(
+                            label, count, n == hot,
+                            (if (n == hot) Modifier.focusRequester(ContentFocus.req) else Modifier).then(
+                                if (plainCat && floatingCat == n) Modifier.onPreviewKeyEvent { k ->
+                                    // While floating every key belongs to the move: Up/Down move, OK puts it down, Left/Right do nothing
+                                    if (k.type != KeyEventType.KeyDown) return@onPreviewKeyEvent k.key != Key.Back
+                                    when (k.key) {
+                                        Key.DirectionUp -> { CatOrder.move(ctx, CatOrder.LIVE, groupsAll.keys.toList(), n, -1); true }
+                                        Key.DirectionDown -> { CatOrder.move(ctx, CatOrder.LIVE, groupsAll.keys.toList(), n, 1); true }
+                                        Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> { floatingCat = null; true }
+                                        Key.Back -> false
+                                        else -> true
+                                    }
+                                } else Modifier
+                            ),
+                            onFocus = { hot = n; inChannels = false }, onRight = { if (n == "COUNTRIES") countryBrowse = true else enterChannels() },
+                            onFav = { if (ml != null) listMenu = true else if (plainCat) catMenu = true else if (LiveGenre.isGenreKey(n)) genMenu = true else if (n != FAV_CAT && n != "ALL" && n != "REC" && !LiveGenre.isGenreKey(n)) CatFavs.toggle(ctx, n) },
+                            icon = icon, raw = ml != null,
+                            floating = plainCat && floatingCat == n
+                        ) { if (floatingCat == null) tapCategory(n) }
+                        // Menu of a provider category: favorite on/off, hide, move, sorting of all categories
+                        var sortMenu by remember { mutableStateOf(false) }
+                        // Menu of a genre category (Sports, Movies, ...): hide
+                        if (genMenu && LiveGenre.isGenreKey(n)) OptionPopup(listOf("Kategorie ausblenden"), -1, { genMenu = false }) { _ ->
+                            genMenu = false
+                            if (sel == n) sel = "ALL"
+                            HiddenCats.hide(ctx, n)
+                        }
+                        if (catMenu && plainCat) OptionPopup(
+                            listOf(
+                                if (n in CatFavs.list) "Aus Favoriten entfernen" else "Zu Favoriten hinzufügen", "Kategorie ausblenden",
+                                if (PrivateCats.isPrivate(Kind.LIVE, n)) "Make category public" else "Make category private",
+                                "Mit Hoch/Runter verschieben", "Nach oben verschieben", "Nach unten verschieben", "An den Anfang verschieben", "Ans Ende verschieben", "Kategorien sortieren …"
+                            ), -1, { catMenu = false }
+                        ) { i ->
+                            catMenu = false
+                            val all = groupsAll.keys.toList()
+                            when (i) {
+                                0 -> CatFavs.toggle(ctx, n)
+                                1 -> { if (sel == n) sel = "ALL"; HiddenCats.hide(ctx, n) }
+                                2 -> privateToggle(ctx, Kind.LIVE, n)
+                                3 -> floatingCat = n
+                                4 -> CatOrder.move(ctx, CatOrder.LIVE, all, n, -1)
+                                5 -> CatOrder.move(ctx, CatOrder.LIVE, all, n, 1)
+                                6 -> CatOrder.toTop(ctx, CatOrder.LIVE, all, n)
+                                7 -> CatOrder.toBottom(ctx, CatOrder.LIVE, all, n)
+                                else -> sortMenu = true
+                            }
+                        }
+                        if (sortMenu) OptionPopup(listOf("Anbieter-Reihenfolge", "A–Z", "Eigene Reihenfolge"), CatOrder.mode(CatOrder.LIVE), { sortMenu = false }) { i ->
+                            sortMenu = false
+                            CatOrder.setMode(ctx, CatOrder.LIVE, i)
+                        }
+                        // Menu of an own list: rename, delete
+                        if (listMenu && ml != null) OptionPopup(listOf("Umbenennen", "Liste löschen"), -1, { listMenu = false }) { i ->
+                            listMenu = false
+                            if (i == 0) ask = NameAsk("Liste umbenennen", ml.name) { ChannelLists.rename(ctx, ml.id, it) }
+                            else { ChannelLists.delete(ctx, ml.id); sel = "ALL" }
+                        }
+                    }
+                }
+            }
+            // With no live channels at all the plain list shows the hint instead of an empty home
+            if (sel == "HOME" && live.isNotEmpty()) Box(Modifier.weight(2f).fillMaxHeight().padding(end = 24.dp)) {
+                LiveHome(live, genres.filterKeys { it !in HiddenCats.list }, favs, firstChan, onEditPlaylist, onMergedFavourites = { sel = FAV_CAT }, onOpen = { ch, l -> ZapContext.list = l; ZapContext.key = "ALL"; openLiveChannel(ch) })
+            } else {
+            Column(Modifier.weight(if (phoneUi) 1f else 0.9f).fillMaxHeight().padding(end = if (phoneUi) 8.dp else 24.dp)) {
+                // Own list: rename and delete clearly visible above the channels (before only via long OK on the list)
+                if (curList != null) Row(
+                    Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    AppIcon(AIcon.Lists, Accent1, size = 22.dp)
+                    Text(raw = true, text = curList.name, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    PillButton("Sender hinzufügen", if (list.isEmpty()) Modifier.focusRequester(firstChan) else Modifier, icon = AIcon.Plus) { addTo = curList.id; query = ""; sel = "SEARCH"; addFocusTick++ }
+                    PillButton("Umbenennen", icon = AIcon.Edit) { ask = NameAsk("Liste umbenennen", curList.name) { ChannelLists.rename(ctx, curList.id, it) } }
+                    Box {
+                        PillButton("Liste löschen", icon = AIcon.Close) { askDelete = true }
+                        if (askDelete) OptionPopup(listOf("Löschen", "Abbrechen"), -1, { askDelete = false }, listOf(AIcon.Close, AIcon.Left)) { i ->
+                            askDelete = false
+                            if (i == 0) { ChannelLists.delete(ctx, curList.id); sel = "ALL"; LiveMemory.setSel(ctx, "ALL") }
+                        }
+                    }
+                }
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+                    LivePlaylistActions(ctx, onEditPlaylist) { sel = FAV_CAT }
+                }
+                if (phoneUi && phoneCountry != null && phoneCountryGroups.isNotEmpty()) Row(
+                    Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    val selectedGroup = phoneGroup ?: "All categories"
+                    Box {
+                        PillButton("${CountryBrowseLogic.flagEmoji(phoneCountry!!)} $selectedGroup ▾") { phoneGroupMenu = true }
+                        if (phoneGroupMenu) OptionPopup(listOf("All categories") + phoneCountryGroups, -1, { phoneGroupMenu = false }) { index ->
+                            phoneGroup = phoneCountryGroups.getOrNull(index - 1)
+                            phoneGroupMenu = false
+                        }
+                    }
+                    Text("${phoneCountryChannels?.size ?: 0} channels", color = Muted, fontSize = 13.sp)
+                }
+                if (addList != null) Row(
+                    Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    AppIcon(AIcon.Plus, Accent1, size = 22.dp)
+                    Text(raw = true, text = Lang.tr("Zu „") + addList.name + Lang.tr("“ hinzufügen: OK auf einem Sender fügt ihn hinzu bzw. entfernt ihn wieder"),
+                        color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    PillButton("Fertig", light = true) { finishAdd() }
+                }
+                if (list.isEmpty()) EmptyState(
+                    if (sel == FAV_CAT) AIcon.Heart else AIcon.Live,
+                    if (sel == FAV_CAT) "Noch keine Favoriten" else if (sel == "SEARCH") (if (query.isBlank()) "Sender suchen" else "Keine Treffer") else if (curList != null) "Diese Liste ist noch leer" else "Keine Sender",
+                    when {
+                        sel == "SEARCH" -> "Tippe rechts mit der Tastatur. Gesucht wird im Sendernamen und in der Kategorie."
+                        sel == FAV_CAT -> "Auf einem Sender OK gedrückt halten und „Zu Favoriten“ wählen."
+                        curList != null -> "In „Alle Sender“ oder einer Kategorie auf einem Sender OK gedrückt halten und „Zu …“ wählen."
+                        // The whole playlist has no live channels: most likely the content mode is "movies & series only"
+                        live.isEmpty() -> "There are no live channels. If there should be some, check Settings > Playlists: the content mode of this playlist may be set to movies & series only."
+                        else -> "In dieser Kategorie gibt es keine Sender. Links eine andere Kategorie wählen."
+                    }
+                ) else LazyColumn(
+                    state = chanState,
+                    // Held Down/Up key: at most ~9 steps per second, so a weak box is not flooded with scroll animations and rebinds
+                    modifier = Modifier.onPreviewKeyEvent { e ->
+                        if (e.type == KeyEventType.KeyDown && e.key == Key.DirectionLeft && e.nativeKeyEvent.repeatCount == 0 && backToCategory()) true
+                        else if (e.type == KeyEventType.KeyDown && (e.key == Key.DirectionDown || e.key == Key.DirectionUp) && e.nativeKeyEvent.repeatCount > 0) {
+                            val now = android.os.SystemClock.uptimeMillis()
+                            LiveHold.lastRepeat = now
+                            if (now - LiveHold.lastStep < 110) true else { LiveHold.lastStep = now; false }
+                        } else false
+                    },
+                    verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(bottom = 40.dp)
+                ) {
+                    // In own lists the focus moves along with the channel when moving it (key = channel)
+                    itemsIndexed(list, key = if (curList != null) { ix, ch -> ch.id + "#" + ix } else null, contentType = { _, _ -> "ch" }) { i, ch ->
+                        ChannelLine(
+                            ch, (if (i == 0) Modifier.focusRequester(firstChan) else Modifier)
+                                .then(if (ch.id == restoreId) Modifier.focusRequester(restoreReq) else Modifier)
+                                // Favorites: the focus follows a channel that was just moved
+                                .then(if (sel == FAV_CAT) Modifier.followFav(ch.id) else Modifier), curList,
+                            onNewList = { newList(ch.id) },
+                            onFocus = { focusTarget = ch; lastChannel = ch; inChannels = true; plScope.launch { holdJump(chanState, i) } },
+                            variants = variantsOf[ch.id].orEmpty(),
+                            favShown = if (sel == FAV_CAT) list else null,
+                            onVariant = { v -> ZapContext.list = list; ZapContext.key = sel; LiveMemory.setSel(ctx, sel); openLiveChannel(v) },
+                            onUngroup = { v ->
+                                providerUrls.getOrNull(v.src)?.let { LiveBundleExceptions.exclude(ctx, it, v.id); bundleRevision++ }
+                            }
+                        ) {
+                            if (addList != null) {
+                                val has = ch.id in addList.ids
+                                if (has) ChannelLists.remove(ctx, addList.id, ch.id) else ChannelLists.add(ctx, addList.id, ch.id)
+                                Toast.makeText(ctx, (if (has) Lang.tr("Entfernt: ") else Lang.tr("Hinzugefügt: ")) + ch.title, Toast.LENGTH_SHORT).show()
+                            } else if (sel == "REC") onPlayNow(ch)   // Recording: play like a movie (seekable)
+                            else { ZapContext.list = list; ZapContext.key = sel; openLiveChannel(ch) }
+                        }
+                    }
+                }
+            }
+            // Right: what is on the selected channel
+            if (!phoneUi) Box(Modifier.weight(1.1f).fillMaxHeight().padding(start = dpx(30), end = dpx(60), top = dpx(if (sel == "SEARCH") 70 else 150))) {
+                if (sel == "SEARCH") Column(Modifier.fillMaxSize()) {
+                    // Compact info on top, then the input field directly above the keyboard (the field has room, the info is smaller)
+                    Box(Modifier.weight(1f).fillMaxWidth()) { FocusedNowPanel(focusedState, list.firstOrNull(), compact = true) }
+                    Spacer(Modifier.height(10.dp))
+                    // Setting "device keyboard" (Wishbox): a normal text field opens Gboard & co. (all languages, voice input)
+                    if (AppSettings.systemKeyboard) Field(
+                        query, { query = it.take(40) }, "Sender suchen",
+                        Modifier.fillMaxWidth().padding(bottom = dpx(24)), inner = Modifier.focusRequester(kbFirst)
+                    ) else {
+                        Field(
+                            query, { query = it.take(40) }, "Sender suchen",
+                            Modifier.fillMaxWidth().padding(bottom = 8.dp), inner = Modifier.focusRequester(searchReq)
+                        )
+                        SearchKeyboard(
+                            Modifier.fillMaxWidth().padding(bottom = dpx(24)),
+                            onKey = { query = (query + it).take(40) },
+                            onSpace = { if (query.isNotEmpty() && !query.endsWith(" ")) query += " " },
+                            onDelete = { query = query.dropLast(1) },
+                            onClear = { query = "" },
+                            onPhone = null, onVoice = null,
+                            firstKey = kbFirst, onFocusChange = {}, onRight = { true }
+                        )
+                    }
+                } else FocusedNowPanel(focusedState, list.firstOrNull())
+            }
+                    }
+}
+        ask?.let { a -> NameDialog(a.title, a.initial, onDismiss = { ask = null }) { a.onSave(it); ask = null } }
+        val filterSource = if (srcK >= 0) srcK else if (providerUrls.size == 1) 0 else null
+        val filterUrl = filterSource?.let(providerUrls::getOrNull)
+        if (countryBrowse) Dialog(onDismissRequest = { countryBrowse = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+            CountryBrowseScreen(live, onExit = { countryBrowse = false }, onCustomize = if (filterUrl == null) null else ({ countryFilterEditor = true }),
+                onPin = { code, group -> HomeCountryShortcuts.add(ctx, code, group) }) { item, channels, group ->
+                countryBrowse = false
+                ZapContext.list = channels
+                ZapContext.key = group
+                openLiveChannel(item, "ALL")
+            }
+        }
+        if (phoneNavOpen) Dialog(onDismissRequest = { phoneNavOpen = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+            androidx.activity.compose.BackHandler { phoneNavOpen = false }
+            Column(Modifier.fillMaxSize().background(Color(0xFF10141C)).padding(24.dp)) {
+                Text("Browse Live TV", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(12.dp))
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    itemsIndexed(names, key = { i, n -> "phone-$i-$n" }) { _, name ->
+                        val label = when {
+                            name == "COUNTRIES" -> "Countries"
+                            name == "HOME" -> "Live TV home"
+                            name == "ALL" -> "All channels"
+                            name == FAV_CAT -> "Favourites"
+                            LiveGenre.isGenreKey(name) -> LiveGenre.byKey(name)?.label ?: name
+                            else -> name
+                        }
+                        Text(label, color = Color.White, fontSize = 18.sp, modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                            .background(Color(0x1FFFFFFF)).clickable {
+                                phoneNavOpen = false
+                                phoneCountry = null
+                                if (name == "COUNTRIES") countryBrowse = true else tapCategory(name)
+                            }.padding(16.dp))
+                    }
+                }
+            }
+        }
+        phoneSelected?.let { channel ->
+            Dialog(onDismissRequest = { phoneSelected = null }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+                androidx.activity.compose.BackHandler { phoneSelected = null }
+                Column(Modifier.fillMaxSize().background(Color(0xFF10141C)).padding(24.dp)) {
+                    Text("${CountryBrowseLogic.flagEmoji(CountryBrowseLogic.countryCode(channel))}  ${channel.title}", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(channel.group, color = Muted, fontSize = 15.sp, modifier = Modifier.padding(top = 6.dp, bottom = 18.dp))
+                    LiveNowPanel(channel, Modifier.weight(1f), compact = true)
+                    Spacer(Modifier.height(16.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        PillButton("Back", icon = AIcon.Left) { phoneSelected = null }
+                        PillButton("Watch", light = true, icon = AIcon.Play) {
+                            phoneSelected = null
+                            onOpen(channel)
+                        }
+                    }
+                }
+            }
+        }
+        if (countryFilterEditor && filterUrl != null) {
+            val filterItems by produceState<List<Item>?>(null, filterUrl) {
+                value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    runCatching { PlaylistStore.countryFilterPreview(ctx, filterUrl) }.getOrDefault(emptyList())
+                }
+            }
+            Dialog(onDismissRequest = { countryFilterEditor = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+                if (filterItems == null) HubEmpty(AIcon.Info, "Loading playlist categories…", "Please wait.")
+                else CountryFilterScreen(
+                    filterItems.orEmpty().filter { it.kind == Kind.LIVE }, CountryFilterStore.read(ctx, filterUrl),
+                    onCancel = { countryFilterEditor = false },
+                    onDone = { selection ->
+                        CountryFilterStore.write(ctx, filterUrl, selection)
+                        countryFilterEditor = false
+                        plScope.launch {
+                            val applied = PlaylistStore.reapplyCountryFilter(ctx, filterUrl)
+                            filterRevision++
+                            Toast.makeText(ctx, if (applied) "Playlist selection applied." else "Selection saved. Update the playlist to restore its channels.", Toast.LENGTH_LONG).show()
+                        }
+                    }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CountryFlagButton(flag: String, selected: Boolean, countryName: String, onClick: () -> Unit, onLongClick: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    Box(
+        Modifier.size(42.dp).clip(RoundedCornerShape(12.dp))
+            .background(if (selected) Color(0xFF315C88) else Color(0x20FFFFFF))
+            .border(if (focused) 3.dp else if (selected) 2.dp else 1.dp, if (focused) Color.White else if (selected) Accent1 else Color(0x30FFFFFF), RoundedCornerShape(12.dp))
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .focusable()
+            .onFocusChanged { focused = it.isFocused }
+            .semantics { contentDescription = countryName },
+        contentAlignment = Alignment.Center
+    ) {
+        Text(raw = true, text = flag, color = Color.White, fontSize = if (flag.length > 2) 13.sp else 22.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+    }
+}
+
+/** Small dialog: enter a name (on-screen keyboard), save or cancel. */
+@Composable
+private fun NameDialog(title: String, initial: String, onDismiss: () -> Unit, onSave: (String) -> Unit) {
+    var text by remember { mutableStateOf(initial) }
+    val fr = remember { FocusRequester() }
+    androidx.activity.compose.BackHandler { onDismiss() }
+    // Focus on "Save", not in the text field: otherwise the on-screen keyboard opens immediately and "Back" first closes it, only then the window
+    LaunchedEffect(Unit) { kotlinx.coroutines.delay(100); runCatching { fr.requestFocus() } }
+    Box(Modifier.fillMaxSize().background(Color(0xB3000000)), contentAlignment = Alignment.Center) {
+        Column(
+            Modifier.width(520.dp).clip(RoundedCornerShape(DS.RadiusL)).background(Surf).border(1.dp, DS.Overlay3, RoundedCornerShape(DS.RadiusL)).padding(24.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            Text(title, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            Field(text, { text = it.take(ChannelListLogic.MAX_NAME) }, "Name", onDone = { onSave(text) })
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                PillButton("Speichern", Modifier.focusRequester(fr), light = true) { onSave(text) }
+                PillButton("Abbrechen") { onDismiss() }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CatRow(
+    label: String, count: Int, selected: Boolean, modifier: Modifier,
+    onFocus: () -> Unit, onRight: () -> Unit, onFav: () -> Unit, icon: AIcon? = null, raw: Boolean = false, floating: Boolean = false, onClick: () -> Unit
+) {
+    var f by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(DS.RadiusS)
+    Row(
+        modifier.fillMaxWidth().clip(shape)
+            .graphicsLayer { if (floating) { scaleX = 1.04f; scaleY = 1.04f } }
+            .background(if (floating) Accent2.copy(alpha = 0.30f) else if (f) Color(0x33FFFFFF) else if (selected) Accent1.copy(alpha = 0.16f) else Color.Transparent)
+            .onFocusChanged { f = it.isFocused; if (it.isFocused) onFocus() }
+            .onPreviewKeyEvent { e ->
+                if (e.type == KeyEventType.KeyDown && e.key == Key.DirectionRight && e.nativeKeyEvent.repeatCount == 0) { onRight(); true } else false
+            }
+            .favKeys { onFav() }
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(Modifier.weight(1f, fill = false), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (icon != null) AppIcon(icon, if (icon == AIcon.Star) DS.Gold else Color.White, size = 17.dp)
+            Text(label, color = Color.White, fontSize = 16.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, raw = raw)
+        }
+        if (floating) AppIcon(AIcon.Sliders, Accent2, size = 16.dp)
+        else if (count >= 0) Text("$count", color = Muted, fontSize = 13.sp)
+    }
+}
+
+/** Dimensions of a channel row for the three sizes of the setting "Senderzeilen" (normal = the former fixed layout). */
+private class RowDims(val height: Dp, val pad: Dp, val logo: Dp, val title: TextUnit, val epg: TextUnit, val badge: TextUnit, val gap: Dp, val bar: Dp, val icon: Dp)
+
+private val ROW_DIMS = arrayOf(
+    RowDims(72.dp, 8.dp, 40.dp, 16.sp, 11.sp, 10.sp, 1.dp, 2.dp, 16.dp),    // small
+    RowDims(100.dp, 12.dp, 56.dp, 19.sp, 13.sp, 11.sp, 3.dp, 3.dp, 20.dp),  // normal
+    RowDims(116.dp, 12.dp, 64.dp, 21.sp, 14.sp, 12.sp, 4.dp, 3.dp, 22.dp)   // large
+)
+
+@Composable
+private fun ChannelLine(item: Item, modifier: Modifier, inList: ChList?, onNewList: () -> Unit, onFocus: () -> Unit = {}, variants: List<Item> = emptyList(), onVariant: (Item) -> Unit = {}, onUngroup: (Item) -> Unit = {}, favShown: List<Item>? = null, onClick: () -> Unit) {
+    var f by remember { mutableStateOf(false) }
+    var menu by remember { mutableStateOf(false) }
+    Box {
+    if (menu) ChannelMenu(item, inList, onNewList, variants, onVariant, onUngroup, favShown) { menu = false }
+    val shape = RoundedCornerShape(DS.RadiusM)
+    // Wait briefly before loading the guide data: rows that only fly past while scrolling are cancelled and cost nothing
+    // While Up/Down is held no guide data is loaded: the row would grow by two lines and the list would re-measure while it scrolls
+    // Start with the cached guide data: a row that comes into view is composed once with its program, not first empty
+    val epg by produceState(Epg.peek(item) ?: emptyList(), item.id) {
+        // The same row slot can show another channel (list changed): never keep the previous channel's program
+        val cached = Epg.peek(item)
+        value = cached ?: emptyList()
+        if (cached != null) return@produceState
+        kotlinx.coroutines.delay(150)
+        while (LiveHold.active()) kotlinx.coroutines.delay(120)
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { Epg.now(item) }   // off the main thread: the guide lookup must not block scrolling
+    }
+    // Round 17b: the selected channel floats forward as light glass with a shadow (instead of a frame)
+    val sc by androidx.compose.animation.core.animateFloatAsState(if (f) focusScale(1.03f) else 1f, label = "chl")
+    val phone = LocalConfiguration.current.screenWidthDp < 900 || LocalConfiguration.current.screenHeightDp > LocalConfiguration.current.screenWidthDp
+    val dims = ROW_DIMS[if (phone) 0 else General.channelRowSize.coerceIn(0, 2)]
+    Row(
+        modifier.fillMaxWidth().height(dims.height)   // fixed height: rows no longer grow when guide data arrives, so the list never re-measures while scrolling
+            .graphicsLayer { scaleX = sc; scaleY = sc; transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0.5f) }
+            .clip(shape)
+            .background(if (f) Color(0x29FFFFFF) else Color(0x0AFFFFFF))
+            .border(1.dp, if (f) Color(0x40FFFFFF) else Color.Transparent, shape)
+            .onFocusChanged { f = it.isFocused; if (it.isFocused) onFocus() }
+            .menuKeys(onMenu = { menu = true }, onLong = { menu = true })
+            .clickable(onClick = onClick)
+            .padding(dims.pad),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        ChannelLineContent(item, epg, variants.size, dims)
+    }
+    }
+}
+
+/**
+ * Content of a channel row (logo, title, badges, guide lines, status icons). Own composable that does not read the
+ * focus state: a focus change recomposes only the row frame in [ChannelLine] and skips this part, so the time
+ * formatting and the favorite, catch-up and dead-link checks do not run again on every focus move.
+ */
+@Composable
+private fun RowScope.ChannelLineContent(item: Item, epg: List<EpgEntry>, variantCount: Int, dims: RowDims) {
+    val nowE = Epg.current(epg)
+    val nextE = epg.firstOrNull { nowE != null && it.start >= nowE.end }
+    androidx.compose.runtime.key(Xmltv.logoRevision) { ChannelLogo(item.logo ?: Xmltv.logoFor(item.tvgId), item.title, dims.logo) }
+    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(dims.gap)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(raw = true, text = item.title, color = Tok.TextHi, fontSize = dims.title, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+            val lq = remember(item.id) { LiveQuality.get(item.id) ?: item.quality }
+            if (lq != null) Box(Modifier.clip(RoundedCornerShape(DS.RadiusXs)).background(Color(0x26FFFFFF)).padding(horizontal = 6.dp, vertical = 1.dp)) {
+                Text(raw = true, text = lq, color = Accent2, fontSize = dims.badge, fontWeight = FontWeight.Bold, maxLines = 1)
+            }
+            // Bundled channel: show how many quality variants are behind this row
+            if (variantCount > 1) Box(Modifier.clip(RoundedCornerShape(DS.RadiusXs)).background(Color(0x26FFFFFF)).padding(horizontal = 6.dp, vertical = 1.dp)) {
+                Text(raw = true, text = "+" + (variantCount - 1), color = Muted, fontSize = dims.badge, fontWeight = FontWeight.Bold, maxLines = 1)
+            }
+        }
+        if (nowE != null) {
+            val frac = ((System.currentTimeMillis() / 1000 - nowE.start).toFloat() / (nowE.end - nowE.start)).coerceIn(0f, 1f)
+            Text(raw = true, text = "${hhmm(nowE.start)}–${hhmm(nowE.end)}  ${nowE.title}", color = Accent2, fontSize = dims.epg, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Box(Modifier.fillMaxWidth().height(dims.bar).clip(RoundedCornerShape(50)).background(DS.Overlay3)) {
+                Box(Modifier.fillMaxWidth(frac).fillMaxHeight().background(Accent2))
+            }
+            if (nextE != null) Text(raw = true, text = "${hhmm(nextE.start)}  ${nextE.title}", color = Muted, fontSize = dims.epg, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        } else Text(raw = true, text = item.group, color = Muted, fontSize = dims.epg, maxLines = 1)
+    }
+    if (Catchup.version >= 0 && Catchup.has(item)) AppIcon(AIcon.Catchup, Accent2, size = dims.icon)
+    // DeadLinks.count is read as a change signal (same pattern as Catchup.version): isDead itself is a plain map lookup
+    if (DeadLinks.count >= 0 && DeadLinks.isDead(item.url)) AppIcon(AIcon.Warning, DS.Gold, size = dims.icon)
+    if (Library.isFav(item.id)) AppIcon(AIcon.Star, DS.Gold, size = dims.icon)
+}
+
+/** Logo of a channel row. Own composable with plain String parameters, so a focus change of the row skips it (no new image request). */
+@Composable
+private fun ChannelLogo(logo: String?, title: String, size: Dp) {
+    Box(Modifier.size(size).clip(RoundedCornerShape(DS.RadiusS)).background(DS.Overlay2), contentAlignment = Alignment.Center) {
+        if (logo != null) AsyncImage(logo, null, Modifier.fillMaxSize().padding(6.dp), contentScale = ContentScale.Fit)
+        else Text(raw = true, text = title.take(2).uppercase(), color = Color.White, fontWeight = FontWeight.Bold)
+    }
+}
+
+/**
+ * Menu of a channel (menu key or hold OK): favorite, own lists (add/remove),
+ * move within the list, new list. [onNewList] = null hides "New channel list" (player).
+ */
+@Composable
+fun ChannelMenu(item: Item, inList: ChList?, onNewList: (() -> Unit)?, variants: List<Item> = emptyList(), onVariant: (Item) -> Unit = {}, onUngroup: (Item) -> Unit = {}, favShown: List<Item>? = null, onClose: () -> Unit) {
+    val ctx = LocalContext.current
+    val acts = ArrayList<Triple<String, AIcon?, () -> Unit>>()
+    // Bundled quality variants: pick one to play (best first)
+    if (variants.size > 1) for (v in variants) acts.add(Triple(Lang.tr("Qualität") + ": " + (v.quality ?: v.title), AIcon.Play) { onVariant(v) })
+    if (variants.size > 1) for (v in variants) acts.add(Triple("Remove from group: " + v.title, AIcon.Close) { onUngroup(v) })
+    acts.add(Triple(if (Library.isFav(item.id)) "Aus Favoriten entfernen" else "Zu Favoriten", AIcon.Star) { Library.toggleFav(ctx, item.id) })
+    // In the favorites category of the Live tab: move the channel (favShown = the favorites on screen)
+    if (favShown != null) acts.addAll(favMoveActions(ctx, item, favShown))
+    if (inList != null) {
+        acts.add(Triple("Nach oben", AIcon.Up) { ChannelLists.move(ctx, inList.id, item.id, -1) })
+        acts.add(Triple("Nach unten", AIcon.Down) { ChannelLists.move(ctx, inList.id, item.id, 1) })
+        acts.add(Triple("Aus „${inList.name}“ entfernen", AIcon.Close) { ChannelLists.remove(ctx, inList.id, item.id) })
+    }
+    for (l in ChannelLists.lists.toList()) {
+        if (l.id == inList?.id) continue
+        if (item.id in l.ids) acts.add(Triple("In „${l.name}“ – entfernen", AIcon.Check) { ChannelLists.remove(ctx, l.id, item.id) })
+        else acts.add(Triple("Zu „${l.name}“", AIcon.Plus) { ChannelLists.add(ctx, l.id, item.id) })
+    }
+    if (onNewList != null) acts.add(Triple("Neue Senderliste …", AIcon.Plus, onNewList))
+    acts.add(Triple(if (General.startChannel == item.id) "Remove start channel" else "Set as start channel", AIcon.Play) {
+        General.setStartChannel(ctx, StartChannelLogic.toggle(General.startChannel, item.id))
+    })
+    OptionPopup(acts.map { it.first }, -1, onClose, acts.map { it.second }) { i -> onClose(); acts[i].third() }
+}
+
+/**
+ * Reminder while the app is open (also in the player): "In 5 min: Tagesschau · Das Erste" with Switch/Close.
+ * Disappears by itself after a minute.
+ */
+@Composable
+fun ReminderCard(r: Reminder, modifier: Modifier, onClose: () -> Unit, onSwitch: () -> Unit) {
+    val fr = remember { FocusRequester() }
+    var nowSec by remember { mutableLongStateOf(System.currentTimeMillis() / 1000) }
+    androidx.activity.compose.BackHandler { onClose() }
+    LaunchedEffect(r.key) {
+        kotlinx.coroutines.delay(150)
+        runCatching { fr.requestFocus() }
+        repeat(4) { kotlinx.coroutines.delay(15_000); nowSec = System.currentTimeMillis() / 1000 }
+        onClose()
+    }
+    val shape = RoundedCornerShape(DS.RadiusL)
+    Row(
+        modifier.widthIn(max = 760.dp).clip(shape).background(Tok.GlassStrong).border(1.dp, Accent2, shape).padding(horizontal = 20.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        AppIcon(AIcon.Bell, Accent2, size = 30.dp)
+        Column(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(raw = true, text = Reminders.whenText(r, nowSec), color = Accent2, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+            Text(raw = true, text = r.title, color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(raw = true, text = r.chTitle, color = Muted, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        PillButton("Umschalten", Modifier.focusRequester(fr), light = true) { onSwitch() }
+        PillButton("Schließen") { onClose() }
+    }
+}
+
+
+@Composable
+private fun RowScope.LivePlaylistActions(ctx: android.content.Context, onEditPlaylist: (Int) -> Unit, onMergedFavourites: () -> Unit) {
+    val playlists = PlaylistStore.lists.toList()
+    if (playlists.isEmpty()) return
+    val hasSeveral = playlists.size > 1
+    val offset = if (hasSeveral) 2 else 0
+    val options = (if (hasSeveral) listOf("Merged favourites", "All playlists") else emptyList()) + playlists.mapIndexed { i, pl -> "#${i + 1} · ${pl.name}" }
+    val selected = if (hasSeveral && LiveSource.k < 0 && PlaylistStore.multi.isNotEmpty()) {
+        if (PlaylistStore.favouritesMerge) 0 else 1
+    } else (playlists.indices.firstOrNull { PlaylistStore.shownIndex(it) == LiveSource.k } ?: PlaylistStore.active) + offset
+    val target = if (LiveSource.k >= 0) playlists.indices.firstOrNull { PlaylistStore.shownIndex(it) == LiveSource.k } ?: PlaylistStore.active else PlaylistStore.active
+    var switchOpen by remember { mutableStateOf(false) }
+    PillButton("Update playlist") { PlaylistStore.refreshAsync(ctx, target) }
+    PillButton("Switch playlist") { switchOpen = true }
+    PillButton("Edit playlist") {
+        if (StalkerLogic.parse(playlists.getOrNull(target)?.url.orEmpty()) == null) onEditPlaylist(target)
+        else Toast.makeText(ctx, "Edit this Stalker playlist in Settings.", Toast.LENGTH_SHORT).show()
+    }
+    if (switchOpen) OptionPopup(options, selected, { switchOpen = false }) { index ->
+        switchOpen = false
+        when {
+            hasSeveral && index == 0 -> {
+                LiveSource.k = -1
+                onMergedFavourites()
+                PlaylistStore.mergeAsync(ctx, favouritesOnly = true)
+            }
+            hasSeveral && index == 1 -> {
+                LiveSource.k = -1
+                PlaylistStore.mergeAsync(ctx, favouritesOnly = false)
+            }
+            else -> {
+                val playlistIndex = index - offset
+                LiveSource.k = -1
+                PlaylistStore.singleAsync(ctx, playlistIndex)
+            }
+        }
+    }
+}
+
+/** Start in the Live TV area: last watched, favorites and a row of channels per genre. */
+@Composable
+private fun LiveHome(live: List<Item>, genres: Map<String, List<Item>>, favs: List<Item>, firstReq: FocusRequester, onEditPlaylist: (Int) -> Unit, onMergedFavourites: () -> Unit, onOpen: (Item, List<Item>) -> Unit) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    var listMode by remember(ctx) { mutableStateOf(Profiles.sp(ctx, "ipvio_live").getBoolean("home_list_view", false)) }
+    val byId = remember(live) { live.associateBy { it.id } }
+    val recent = remember(live, History.ids.size) { Parental.filter(History.ids.mapNotNull { byId[it] }).take(24) }
+    val rows = ArrayList<Pair<String, List<Item>>>()
+    if (recent.isNotEmpty()) rows.add("Zuletzt gesehen" to recent)
+    if (favs.isNotEmpty()) rows.add("Favoriten" to favs.take(40))
+    for ((k, l) in genres) rows.add((LiveGenre.byKey(k)?.label ?: k) to l.take(40))
+    if (rows.isEmpty()) rows.add("Alle Sender" to live.take(40))
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 48.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        item(key = "live-home-view") {
+            Column(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 4.dp)) {
+                Text(if (listMode) "All channels · ${live.size}" else "Live TV", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+                    PillButton("Cards", light = !listMode) {
+                        listMode = false
+                        Profiles.sp(ctx, "ipvio_live").edit().putBoolean("home_list_view", false).apply()
+                    }
+                    PillButton("List", light = listMode) {
+                        listMode = true
+                        Profiles.sp(ctx, "ipvio_live").edit().putBoolean("home_list_view", true).apply()
+                    }
+                    LivePlaylistActions(ctx, onEditPlaylist, onMergedFavourites)
+                }
+            }
+        }
+        if (listMode) {
+            itemsIndexed(live, key = { i, c -> "${c.src}|${c.id}#$i" }) { i, c ->
+                ChannelLine(c, (if (i == 0) Modifier.focusRequester(firstReq) else Modifier), null, {}, onClick = { onOpen(c, live) })
+            }
+        } else {
+            itemsIndexed(rows, key = { _, r -> r.first }) { ri, r ->
+                Column {
+                    Text(r.first, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 8.dp, top = 12.dp))
+                    androidx.compose.foundation.lazy.LazyRow(
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        itemsIndexed(r.second, key = { i, c -> c.id + "#" + i }) { i, c ->
+                            // W-009: in "Recently watched" a long OK removes the channel from the history (e.g. adult channels)
+                            val onLong: (() -> Unit)? = if (r.second === recent) ({ removeRecent(ctx, c) }) else null
+                            LiveCard(c, { onOpen(c, r.second) }, Modifier.width(190.dp).then(if (ri == 0 && i == 0) Modifier.focusRequester(firstReq) else Modifier), onLong, compact = true)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** W-009: removes a channel from "Recently watched" (long OK on the card). Playing it again adds it back. */
+internal fun removeRecent(ctx: android.content.Context, item: Item) {
+    History.remove(ctx, item.id)
+    android.widget.Toast.makeText(ctx, Lang.tr("Aus „Zuletzt gesehen“ entfernt"), android.widget.Toast.LENGTH_SHORT).show()
+}

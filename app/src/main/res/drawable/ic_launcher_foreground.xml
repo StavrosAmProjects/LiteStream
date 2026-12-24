@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- LiteStream brand mark for the adaptive app icon. -->
+<bitmap xmlns:android="http://schemas.android.com/apk/res/android"
+    android:src="@drawable/litestream_brand_mark_adaptive"
+    android:gravity="fill" />
