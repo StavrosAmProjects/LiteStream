@@ -1392,7 +1392,7 @@ private fun PlaylistPage(ctx: Context, onAdd: () -> Unit, reload: () -> Unit, on
                                 XtreamExpiryLogic.State.UNLIMITED -> "No subscription end date"
                                 XtreamExpiryLogic.State.UNKNOWN -> null
                             }
-                            if (label != null) Text(label, color = if (XtreamExpiryLogic.state(e, now) == XtreamExpiryLogic.State.EXPIRED) DS.Error else Muted, fontSize = 13.sp, raw = true)
+                            if (label != null) Text(label, color = if (XtreamExpiryLogic.state(e, now) == XtreamExpiryLogic.State.EXPIRED) DS.Danger else Muted, fontSize = 13.sp, raw = true)
                         }
                     }
                     val nb = if (editingB == i) 0 else PlaylistStore.backups(ctx, pl.url).size

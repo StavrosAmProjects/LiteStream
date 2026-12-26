@@ -46,3 +46,4 @@ class Sport24LogicTest {
         val rows = Sport24Logic.parse(json, { true }, Sport24Logic.dayStart(0L, tz), tz)
         assertEquals("Eurosport 1", rows.single().channelName)
     }
+}
