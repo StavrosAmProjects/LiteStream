@@ -29,6 +29,12 @@ object LiveRecoverLogic {
         return when (n) { 1 -> 250L; 2 -> 1_000L; else -> minOf(1_500L * (n - 1), 10_000L) }
     }
 
+    /** A provider may still count the previous live connection after a channel switch. Never retry other permanent errors. */
+    fun liveAuthRetryDelayMs(live: Boolean, status: Int, attempts: Int): Long? =
+        if (live && (status == 401 || status == 403)) when (attempts) {
+            0 -> 3_000L; 1 -> 5_000L; 2 -> 8_000L; 3 -> 12_000L; else -> null
+        } else null
+
     /** Whether attempt [attempt] shows the "Connection lost" message. Live: not for the first quiet tries, never for a jump back to the live edge. */
     fun showMessage(live: Boolean, attempt: Int, errorCode: Int): Boolean =
         !live || (errorCode != BEHIND_LIVE_WINDOW && attempt > SILENT_TRIES)

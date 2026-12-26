@@ -9,6 +9,14 @@ class LiveRecoverLogicTest {
     private val other = 2001
     private val behind = LiveRecoverLogic.BEHIND_LIVE_WINDOW
 
+    @Test fun liveAuthRetriesAreBoundedAndNeverRetryVodOrMissingAddress() {
+        for (status in listOf(401, 403)) {
+            assertEquals(listOf(3000L, 5000L, 8000L, 12000L, null), (0..4).map { LiveRecoverLogic.liveAuthRetryDelayMs(true, status, it) })
+            assertEquals(null, LiveRecoverLogic.liveAuthRetryDelayMs(false, status, 0))
+        }
+        assertEquals(null, LiveRecoverLogic.liveAuthRetryDelayMs(true, 404, 0))
+    }
+
     @Test fun live_firstRetriesAreQuickAndGrowToTenSeconds() {
         assertEquals(250L, LiveRecoverLogic.retryDelayMs(true, 1, other))
         assertEquals(1_000L, LiveRecoverLogic.retryDelayMs(true, 2, other))

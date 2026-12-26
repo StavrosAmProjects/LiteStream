@@ -21,6 +21,10 @@ lt = lt.replace(a, "fun wanted(url: String, forRecording: Boolean = false): Bool
 b = "    fun start(c: Context, player: ExoPlayer, url: String): Boolean {\n"
 assert b in lt, "LiveTimeshift.start changed: update tools/make-desktop-sources.py"
 lt = lt.replace(b, b + "        return false   // desktop: no live buffer yet; the caller then plays the stream directly\n        @Suppress(\"UNREACHABLE_CODE\")\n", 1)
+# VLC prepare already opens the stream; avoid seekToDefaultPosition + prepare (two connections).
+retry = "else -> { player.seekToDefaultPosition(); player.prepare() }"
+assert retry in lt, "LiveTimeshift.reconnect changed: review desktop retry"
+lt = lt.replace(retry, "else -> player.currentMediaItem?.let { player.setMediaItem(it, 0L); player.prepare() }")
 lt = lt.replace('package com.ipvio.stream\n', 'package com.ipvio.stream\n\n// Generated from app/.../LiveTimeshift.kt by tools/make-desktop-sources.py (live buffer switched off on the desktop).\n', 1)
 pathlib.Path('desktop-src/LiveTimeshift.kt').write_text(lt)
 print('desktop-src/LiveTimeshift.kt written')

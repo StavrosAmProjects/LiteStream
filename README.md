@@ -19,4 +19,4 @@ The last source compiled on the user's Mac for the delivered Apple Silicon app. 
 
 This is a source snapshot without Git history or generated build outputs. The shared app directory contains the sources used by the desktop build and is not a standalone Android checkout. The macOS icon is included in mac/icons.
 
-To start version control, run git init in this directory and commit the source after reviewing it for private configuration.
+Authoritative repository: https://github.com/StavrosAmProjects/LiteStream, branch `LiteStream_Mac`. See V9-STATUS.md for test and release status. Keep the v8 checkpoint until v9 has passed hands-on playback testing.

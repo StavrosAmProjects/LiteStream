@@ -109,7 +109,7 @@ class VlcEngine : PlayerEngine, FrameEngine {
             val s = minOf(1.0, limitW.toDouble() / w, limitH.toDouble() / h)
             if (s < 1.0) { w = (w * s).toInt() and 1.inv(); h = (h * s).toInt() and 1.inv() }
             info = ImageInfo(w, h, ColorType.BGRA_8888, ColorAlphaType.PREMUL)
-            bitmap?.close()
+            // Compose wraps the bitmap itself; the previous frame may still be drawing.
             bitmap = Bitmap().also { it.allocPixels(info!!) }
             bytes = ByteArray(w * h * 4)
             listener?.onVideoSize(sourceWidth, sourceHeight)
@@ -214,7 +214,7 @@ class VlcEngine : PlayerEngine, FrameEngine {
         Thread({
             runCatching { mp.controls().stop() }
             runCatching { mp.release() }
-            bitmap?.close(); bitmap = null
+            bitmap = null; info = null; bytes = ByteArray(0)
         }, "vlc-release").start()
     }
 

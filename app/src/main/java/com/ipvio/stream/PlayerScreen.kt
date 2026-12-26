@@ -279,6 +279,7 @@ fun PlayerScreen(req: PlayReq, zapList: List<Item>, liveAll: List<Item>, seriesI
     var infoFor by remember { mutableStateOf("") }
     var badges by remember { mutableStateOf<List<String>>(emptyList()) }
     var retries by remember { mutableIntStateOf(0) }
+    var authRetries by remember { mutableIntStateOf(0) }
     var scrubTarget by remember { mutableLongStateOf(-1L) }
     var scrubStart by remember { mutableLongStateOf(0L) }
     var scrubStamp by remember { mutableLongStateOf(0L) }
@@ -755,6 +756,7 @@ fun PlayerScreen(req: PlayReq, zapList: List<Item>, liveAll: List<Item>, seriesI
         val l = object : Player.Listener {
             override fun onPlayerError(e: PlaybackException) {
                 pError = true
+                if (readySince > 0L && System.currentTimeMillis() - readySince >= LiveRecoverLogic.STABLE_MS) authRetries = 0
                 readySince = 0L
                 val status = httpStatusOf(e)
                 Diag.report("Wiedergabe: " + e.errorCodeName + (if (status > 0) " (HTTP $status)" else ""))
@@ -766,9 +768,10 @@ fun PlayerScreen(req: PlayReq, zapList: List<Item>, liveAll: List<Item>, seriesI
                 // and keep playing (picture and position stay). Never discard the whole source just because the audio fails.
                 if (decoder && audioFallback()) return
                 val liveNow = cur.live && cur.archive == null
-                if (retries < (if (liveNow) 50 else 3) && !isPermanentHttp(status) && !decoder) {
-                    retries++
-                    if (LiveRecoverLogic.showMessage(liveNow, retries, e.errorCode))
+                val authDelay = LiveRecoverLogic.liveAuthRetryDelayMs(liveNow, status, authRetries)
+                if (!decoder && (authDelay != null || (retries < (if (liveNow) 50 else 3) && !isPermanentHttp(status)))) {
+                    if (authDelay != null) { authRetries++; buffering = true; msg = null } else retries++
+                    if (authDelay == null && LiveRecoverLogic.showMessage(liveNow, retries, e.errorCode))
                         msg = if (liveNow) "Verbindung unterbrochen – neuer Versuch ($retries)" else "Verbindung unterbrochen – neuer Versuch ($retries/3)"
                     val failed = cur
                     val failedItem = player.currentMediaItem
@@ -776,7 +779,7 @@ fun PlayerScreen(req: PlayReq, zapList: List<Item>, liveAll: List<Item>, seriesI
                         if (!disposed && cur == failed && player.currentMediaItem == failedItem && player.playerError === e && player.playWhenReady) {
                             if (liveNow) LiveTimeshift.reconnect(player) else player.prepare()
                         }
-                    }, LiveRecoverLogic.retryDelayMs(liveNow, retries, e.errorCode))
+                    }, authDelay ?: LiveRecoverLogic.retryDelayMs(liveNow, retries, e.errorCode))
                 } else {
                     // Finally failed: remember the link (only if the link is the cause) and try another source
                     if (cur.archive == null && DeadLinkLogic.counts(status, decoder, DeviceCaps.online(ctx))) DeadLinks.fail(ctx, cur.url, DeadLinkLogic.permanent(status))
@@ -919,7 +922,7 @@ fun PlayerScreen(req: PlayReq, zapList: List<Item>, liveAll: List<Item>, seriesI
     }
     LaunchedEffect(cur.url) {
         readyOnce = false; stalls = emptyList()
-        retries = 0; msg = null; boomerFail = false; buffering = true; segs = emptyList(); pos = 0; dur = 0; buffered = 0
+        retries = 0; authRetries = 0; msg = null; boomerFail = false; buffering = true; segs = emptyList(); pos = 0; dur = 0; buffered = 0
         infoFor = ""; info = null; badges = emptyList(); nextDismissed = false
         if (cur.live) bannerTick++
         scrubTarget = -1L
