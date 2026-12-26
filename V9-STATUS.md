@@ -22,7 +22,7 @@ Baseline: 24b1cc2c79ad813608dc0dd34455716b7ad632e9 (v8)
 
 ## Build and validation on an unrestricted Mac
 ```bash
-cd "$HOME/Documents/ChatGPT/LITESTREAM/macOS/v9-work"
+cd "$HOME/Documents/Codex/LITESTREAM/macOS/v9-work"
 export JAVA_HOME=/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home
 ./mac/tools/check.sh test
 ./tools/build-release.sh
