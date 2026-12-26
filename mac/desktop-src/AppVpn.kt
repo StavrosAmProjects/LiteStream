@@ -1,32 +1,105 @@
 package com.ipvio.stream
 
 import android.content.Context
-import android.content.Intent
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.UUID
 
-/** The Mac app has no built-in VPN: use the WireGuard app or your system VPN. Same API as the Android object so the settings page compiles unchanged. */
+/** Mac owns only the tunnel it creates; it never changes unrelated VPNs. */
 object AppVpn {
-    enum class St { OFF, CONNECTING, ON, ERROR }
-
-    var state by mutableStateOf(St.OFF)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    internal var status by mutableStateOf(MacWireGuard.Status.OFF)
+        private set
+    var busy by mutableStateOf(false)
         private set
     var message by mutableStateOf<String?>(null)
         private set
     var configVersion by mutableStateOf(0)
         private set
-
+    var toolsReady by mutableStateOf(false)
+        private set
     private fun prefs(c: Context) = c.applicationContext.getSharedPreferences("ipvio_vpn", Context.MODE_PRIVATE)
 
-    fun bundledProfiles(c: Context): List<Pair<String, String>> = emptyList()
-    fun selectedBundled(c: Context): String? = null
-    fun selectBundled(c: Context, file: String): String? = "Not available in the Mac app."
-    fun hasConfig(c: Context): Boolean = prefs(c).getString("cfg", null) != null
-    fun server(c: Context): String? = null
-    fun save(c: Context, conf: String): String? = "The Mac app does not manage VPN tunnels. Use the WireGuard app or macOS VPN settings."
-    fun remove(c: Context) { prefs(c).edit().remove("cfg").remove("selected_bundled").apply(); state = St.OFF; message = null; configVersion++ }
-    fun consentIntent(c: Context): Intent? = null
-    suspend fun connect(c: Context) { state = St.ERROR; message = "VPN is not built into the Mac app." }
-    suspend fun disconnect(c: Context) { state = St.OFF; message = null }
+    fun profiles(c: Context): List<Pair<String, String>> {
+        val p = prefs(c)
+        val items = p.all.keys.filter { it.startsWith("profile:") }.map { k ->
+            val id = k.removePrefix("profile:")
+            id to p.getString("label:$id", "WireGuard profile").orEmpty()
+        }.sortedBy { it.second.lowercase() }
+        return if (p.contains("cfg")) listOf("legacy" to "Existing profile") + items else items
+    }
+
+    fun selected(c: Context): String? {
+        val ids = profiles(c).map { it.first }
+        return prefs(c).getString("mac_selected", null)?.takeIf { it in ids } ?: ids.firstOrNull()
+    }
+
+    private fun config(c: Context): String? {
+        val id = selected(c) ?: return null
+        return prefs(c).getString(if (id == "legacy") "cfg" else "profile:$id", null)?.let(Secrets::decrypt)
+    }
+
+    private fun editable() = !busy && status == MacWireGuard.Status.OFF
+    fun select(c: Context, id: String) {
+        if (!editable() || profiles(c).none { it.first == id }) return
+        if (prefs(c).edit().putString("mac_selected", id).commit()) configVersion++
+        else message = "Could not save selection."
+    }
+
+    fun save(c: Context, label: String, text: String): String? {
+        if (!editable()) return "Disconnect the VPN before editing profiles."
+        val config = try { MacWireGuard.normalize(text) } catch (e: Exception) {
+            return e.message?.takeIf { e is IllegalArgumentException || e is IllegalStateException } ?: "Invalid configuration."
+        }
+        val encrypted = Secrets.encrypt(config) ?: return "Could not encrypt this profile. Nothing was saved."
+        val id = UUID.randomUUID().toString()
+        val name = label.filter { !it.isISOControl() }.take(80).ifBlank { "WireGuard profile" }
+        if (!prefs(c).edit().putString("profile:$id", encrypted).putString("label:$id", name)
+                .putString("mac_selected", id).commit()) return "Could not save this profile."
+        configVersion++
+        return null
+    }
+
+    fun remove(c: Context) {
+        if (!editable()) return
+        val id = selected(c) ?: return
+        val edit = prefs(c).edit().remove("mac_selected")
+        if (id == "legacy") edit.remove("cfg").remove("selected_bundled")
+        else edit.remove("profile:$id").remove("label:$id")
+        if (edit.commit()) configVersion++ else message = "Could not delete this profile."
+    }
+
+    suspend fun refresh() {
+        if (busy) return
+        val (ready, actual) = withContext(Dispatchers.IO) { MacWireGuard.available() to MacWireGuard.status() }
+        if (!busy) { toolsReady = ready; status = actual }
+    }
+
+    fun change(c: Context, up: Boolean) {
+        if (busy || (up && status != MacWireGuard.Status.OFF)) return
+        val conf = if (up) config(c) else null
+        if (up && conf == null) { message = "Could not read the encrypted profile. Import it again."; return }
+        busy = true
+        message = if (up) "Connecting — approve the macOS administrator prompt." else "Disconnecting — approve the macOS administrator prompt."
+        scope.launch {
+            val (ok, actual) = withContext(Dispatchers.IO) {
+                val ok = runCatching { MacWireGuard.change(up, conf) }.getOrDefault(false)
+                ok to MacWireGuard.status()
+            }
+            status = actual
+            message = when {
+                ok && up && actual == MacWireGuard.Status.ACTIVE -> null
+                ok && !up && actual == MacWireGuard.Status.OFF -> null
+                actual == MacWireGuard.Status.CLEANUP -> "Tunnel state needs attention. Disconnect before trying again."
+                else -> "Operation cancelled or failed. Check WireGuard tools and macOS authorization."
+            }
+            busy = false
+        }
+    }
 }

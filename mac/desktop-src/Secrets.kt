@@ -21,12 +21,20 @@ object Secrets {
     private const val PREFIX = "v1:"
 
     /** 256-bit AES key in the app's data folder (owner-only permissions). */
+    @Synchronized
     private fun key(): SecretKey? = try {
         val f = File(litestream.desktop.DesktopApp.context.filesDir, ".secret_key")
-        val bytes = if (f.exists() && f.length() == 32L) f.readBytes() else {
+        val path = f.toPath()
+        val permissions = java.nio.file.attribute.PosixFilePermissions.fromString("rw-------")
+        val bytes = if (java.nio.file.Files.exists(path, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+            require(java.nio.file.Files.isRegularFile(path, java.nio.file.LinkOption.NOFOLLOW_LINKS) && f.length() == 32L)
+            java.nio.file.Files.setPosixFilePermissions(path, permissions)
+            f.readBytes()
+        } else {
             val k = ByteArray(32).also { SecureRandom().nextBytes(it) }
-            f.parentFile?.mkdirs(); f.writeBytes(k)
-            runCatching { f.setReadable(false, false); f.setReadable(true, true); f.setWritable(false, false); f.setWritable(true, true) }
+            f.parentFile?.mkdirs()
+            java.nio.file.Files.createFile(path, java.nio.file.attribute.PosixFilePermissions.asFileAttribute(permissions))
+            java.nio.file.Files.write(path, k)
             k
         }
         SecretKeySpec(bytes, "AES")

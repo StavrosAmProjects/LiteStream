@@ -98,6 +98,7 @@ fun main() {
         LaunchedEffect(Unit) { Reminders.foreground = true; LiveSync.onForeground() }
         Window(
             onCloseRequest = {
+                if (AppVpn.busy) return@Window
                 Reminders.foreground = false
                 LiveSync.onBackground()
                 exitApplication()

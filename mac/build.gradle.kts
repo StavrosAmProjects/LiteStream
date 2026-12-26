@@ -26,6 +26,7 @@ kotlin {
 val replacedByDesktop = listOf(
     "com/ipvio/stream/MainActivity.kt",
     "com/ipvio/stream/AppVpn.kt",
+    "com/ipvio/stream/VpnSettings.kt",
     "com/ipvio/stream/Secrets.kt",
     "com/ipvio/stream/LiveTimeshift.kt",
 )
@@ -35,7 +36,7 @@ val replacedByDesktop = listOf(
 // (Android's KeyEvent has repeatCount / isLongPress / Android key codes; the desktop's does not. See shim-compose/.../KeyCompat.kt.)
 // The files in ../app are never modified.
 val nativeKeyEvent = Regex("""\b([A-Za-z_][A-Za-z0-9_]*)\.nativeKeyEvent\b""")
-val patchedSources = tasks.register<Copy>("patchedSources") {
+val patchedSources = tasks.register<Sync>("patchedSources") {
     from("../app/src/main/java") {
         include("**/*.kt")
         exclude(replacedByDesktop)
@@ -106,7 +107,7 @@ compose.desktop {
             includeAllModules = true
             modules("java.management", "jdk.management")
             packageName = "LiteStream"
-            packageVersion = "1.0.9"
+            packageVersion = "1.0.10"
             macOS {
                 bundleID = "com.litestream.mac"
                 iconFile.set(project.file("icons/LiteStream.icns"))

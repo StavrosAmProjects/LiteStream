@@ -1962,16 +1962,16 @@
     "semantic_hash": "10ee81de7c8504d03aa132537443fa54"
   },
   "mac/build.gradle.kts": {
-    "mtime": 1798281334.6747365,
-    "seen": 1798281337.333767,
-    "ast_hash": "f2ed8325d5e2a0cb3ebdcff43b0b6e0f",
+    "mtime": 1798283767.523548,
+    "seen": 1798283833.3428302,
+    "ast_hash": "d474eb5637a27818cacdf57bc628f265",
     "semantic_hash": ""
   },
   "mac/desktop-src/AppVpn.kt": {
-    "mtime": 1798127369.6411064,
-    "seen": 1798281019.037781,
-    "ast_hash": "a31d3da33605b2c4bcaa5e1858f815b7",
-    "semantic_hash": "a31d3da33605b2c4bcaa5e1858f815b7"
+    "mtime": 1798283767.5150325,
+    "seen": 1798283833.3428311,
+    "ast_hash": "0602144aece16664394ae974e4f8f5c2",
+    "semantic_hash": ""
   },
   "mac/desktop-src/Compat.kt": {
     "mtime": 1798127369.6411746,
@@ -1992,9 +1992,9 @@
     "semantic_hash": ""
   },
   "mac/desktop-src/Main.kt": {
-    "mtime": 1798281097.7928946,
-    "seen": 1798281225.062887,
-    "ast_hash": "66e608e92be34bc33f6f7635fe455753",
+    "mtime": 1798283767.531494,
+    "seen": 1798283833.342836,
+    "ast_hash": "1ff8db8346ef0cb03ea97b6c32c2cadb",
     "semantic_hash": ""
   },
   "mac/desktop-src/MainActivity.kt": {
@@ -2004,10 +2004,10 @@
     "semantic_hash": "2926d864886a3876672f78678d67bffe"
   },
   "mac/desktop-src/Secrets.kt": {
-    "mtime": 1798127369.641553,
-    "seen": 1798281019.037784,
-    "ast_hash": "65c75da2610c3f58ceae91084cbfa0a9",
-    "semantic_hash": "65c75da2610c3f58ceae91084cbfa0a9"
+    "mtime": 1798283792.2956197,
+    "seen": 1798283833.342838,
+    "ast_hash": "1793b00b726ba9ccb2d78223d7b11072",
+    "semantic_hash": ""
   },
   "mac/desktop-src/vlc/VideoFrameView.kt": {
     "mtime": 1798280895.0682847,
@@ -2340,9 +2340,9 @@
     "semantic_hash": "cfd9c7242b62061cf575fbc5e028770d"
   },
   "mac/shim-jvm/com/ipvio/stream/BuildConfig.kt": {
-    "mtime": 1798281202.008895,
-    "seen": 1798281225.0629299,
-    "ast_hash": "684598cbe85acf5d7af81b8a6a41f490",
+    "mtime": 1798283792.2680004,
+    "seen": 1798283833.342885,
+    "ast_hash": "1dd348f46552eb7e7af4602857079f17",
     "semantic_hash": ""
   },
   "mac/shim-jvm/litestream/desktop/DesktopContext.kt": {
@@ -2661,6 +2661,24 @@
     "mtime": 1798282534.1954634,
     "seen": 1798282537.148565,
     "ast_hash": "e54bd549f05583e272bd1bb559e2428e",
+    "semantic_hash": ""
+  },
+  "mac/desktop-src/MacWireGuard.kt": {
+    "mtime": 1798283767.509346,
+    "seen": 1798283833.342835,
+    "ast_hash": "fab394198ef504792928b36d644117c1",
+    "semantic_hash": ""
+  },
+  "mac/desktop-src/VpnSettings.kt": {
+    "mtime": 1798283767.518142,
+    "seen": 1798283833.342839,
+    "ast_hash": "532d4ddf0ac87ce71b1514fdcdcb2417",
+    "semantic_hash": ""
+  },
+  "mac/src/test/kotlin/com/ipvio/stream/MacWireGuardTest.kt": {
+    "mtime": 1798283792.302829,
+    "seen": 1798283833.3429031,
+    "ast_hash": "ac262ec1afda850410b74e5950d52d7a",
     "semantic_hash": ""
   }
 }
