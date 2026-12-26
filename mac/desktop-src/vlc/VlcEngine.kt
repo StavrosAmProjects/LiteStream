@@ -63,16 +63,18 @@ class VlcEngine : PlayerEngine, FrameEngine {
 
         private fun defaultProbe(url: String): Int {
             if (!url.startsWith("http", true)) return -1
+            var connection: HttpURLConnection? = null
             return try {
                 val c = URL(url).openConnection() as HttpURLConnection
+                connection = c
                 c.connectTimeout = 6_000; c.readTimeout = 6_000; c.instanceFollowRedirects = true
                 c.setRequestProperty("Range", "bytes=0-0")
                 c.requestMethod = "GET"
                 val code = c.responseCode
                 runCatching { c.inputStream.close() }
-                c.disconnect()
                 code
             } catch (e: SocketTimeoutException) { -2 } catch (e: Exception) { -3 }
+            finally { connection?.disconnect() }
         }
     }
 
@@ -82,14 +84,15 @@ class VlcEngine : PlayerEngine, FrameEngine {
     private val mp: EmbeddedMediaPlayer = factory.mediaPlayers().newEmbeddedMediaPlayer()
     @Volatile private var listener: EngineListener? = null
     @Volatile private var released = false
+    @Volatile private var generation = 0L
+    private val errorPending = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val framePending = java.util.concurrent.atomic.AtomicBoolean(false)
     @Volatile private var dropStopped = false
     @Volatile private var url: String = ""
     @Volatile private var length = 0L
     @Volatile private var seekable = false
     @Volatile private var lastTime = 0L
     @Volatile private var lastBuffer = 100f
-    @Volatile private var pendingStart = 0L
-    @Volatile private var started = false
     @Volatile private var maxVideoWidth = MAX_W
     @Volatile private var maxVideoHeight = MAX_H
 
@@ -106,6 +109,7 @@ class VlcEngine : PlayerEngine, FrameEngine {
             val s = minOf(1.0, limitW.toDouble() / w, limitH.toDouble() / h)
             if (s < 1.0) { w = (w * s).toInt() and 1.inv(); h = (h * s).toInt() and 1.inv() }
             info = ImageInfo(w, h, ColorType.BGRA_8888, ColorAlphaType.PREMUL)
+            bitmap?.close()
             bitmap = Bitmap().also { it.allocPixels(info!!) }
             bytes = ByteArray(w * h * 4)
             listener?.onVideoSize(sourceWidth, sourceHeight)
@@ -117,13 +121,22 @@ class VlcEngine : PlayerEngine, FrameEngine {
     private val render = RenderCallback { _, nativeBuffers, format ->
         val b = bitmap ?: return@RenderCallback
         val i = info ?: return@RenderCallback
-        val buf = nativeBuffers[0]
-        buf.rewind()
-        val n = minOf(bytes.size, buf.remaining())
-        buf.get(bytes, 0, n)
-        b.installPixels(i, bytes, format.pitches[0])
-        val img = b.asComposeImageBitmap()
-        SwingUtilities.invokeLater { frameState.value = img }
+        if (released || !framePending.compareAndSet(false, true)) return@RenderCallback
+        val token = generation
+        try {
+            val buf = nativeBuffers[0]
+            buf.rewind()
+            val n = minOf(bytes.size, buf.remaining())
+            buf.get(bytes, 0, n)
+            b.installPixels(i, bytes, format.pitches[0])
+            val img = b.asComposeImageBitmap()
+            SwingUtilities.invokeLater {
+                try { if (!released && token == generation) frameState.value = img }
+                finally { framePending.set(false) }
+            }
+        } catch (e: Exception) {
+            framePending.set(false)
+        }
     }
 
     init {
@@ -132,7 +145,6 @@ class VlcEngine : PlayerEngine, FrameEngine {
             override fun opening(m: MediaPlayer) { dropStopped = false; emit { it.onOpening() } }
             override fun buffering(m: MediaPlayer, newCache: Float) { lastBuffer = newCache; emit { it.onBuffering(newCache) } }
             override fun playing(m: MediaPlayer) {
-                if (!started) { started = true; if (pendingStart > 0 && m.status().isSeekable) m.controls().setTime(pendingStart) }
                 emit { it.onPlaying() }
             }
             override fun paused(m: MediaPlayer) = emit { it.onPaused() }
@@ -151,16 +163,23 @@ class VlcEngine : PlayerEngine, FrameEngine {
 
     private fun classifyError() {
         val u = url
+        if (released || !errorPending.compareAndSet(false, true)) return
+        val token = generation
+        dropStopped = true
         Thread({
-            val st = statusProbe(u)
+            val st = runCatching { statusProbe(u) }.getOrDefault(-3)
             val e = when {
                 st >= 400 -> EngineError(EngineError.Kind.HTTP, "HTTP $st", st)
                 st == -2 -> EngineError(EngineError.Kind.TIMEOUT, "Connection timed out")
                 st == -3 -> EngineError(EngineError.Kind.NETWORK, "Connection failed")
                 else -> EngineError(EngineError.Kind.FORMAT, "The stream cannot be played")
             }
-            dropStopped = true
-            emit { it.onError(e) }
+            SwingUtilities.invokeLater {
+                if (!released && token == generation) {
+                    errorPending.set(false)
+                    emit { it.onError(e) }
+                }
+            }
         }, "vlc-error").apply { isDaemon = true }.start()
     }
 
@@ -168,7 +187,8 @@ class VlcEngine : PlayerEngine, FrameEngine {
 
     override fun open(url: String, startMs: Long, options: OpenOptions) {
         if (released) return
-        this.url = url; length = 0; seekable = false; lastTime = startMs; started = false; pendingStart = startMs; lastBuffer = 0f
+        generation++; errorPending.set(false); frameState.value = null
+        this.url = url; length = 0; seekable = false; lastTime = startMs; lastBuffer = 0f
         dropStopped = true   // the replaced media's "stopped" must not reach the player
         val opts = ArrayList<String>()
         opts += ":network-caching=${options.cachingMs}"
@@ -183,12 +203,19 @@ class VlcEngine : PlayerEngine, FrameEngine {
 
     override fun play() { if (!released) mp.controls().play() }
     override fun pause() { if (!released && mp.status().isPlaying) mp.controls().setPause(true) }
-    override fun stop() { dropStopped = true; if (!released) mp.controls().stop() }
+    override fun stop() { generation++; errorPending.set(false); dropStopped = true; if (!released) mp.controls().stop() }
 
     override fun release() {
         if (released) return
         released = true
-        Thread({ runCatching { mp.controls().stop() }; runCatching { mp.release() } }, "vlc-release").start()
+        generation++
+        listener = null
+        frameState.value = null
+        Thread({
+            runCatching { mp.controls().stop() }
+            runCatching { mp.release() }
+            bitmap?.close(); bitmap = null
+        }, "vlc-release").start()
     }
 
     override fun seekTo(ms: Long) { if (!released) mp.controls().setTime(ms) }

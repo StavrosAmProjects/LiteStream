@@ -56,7 +56,7 @@ Update-Datei unvollständig¦Updatebestand onvolledig
 Leere Antwort¦Leeg antwoord
 Lade … {#0} %¦Laden … {#0} %
 Erlaube der App einmal „Apps installieren“ und tippe dann erneut.¦Sta de app eenmalig „Apps installeren” toe en tik dan opnieuw.
-Trage die Adresse einer kleinen Datei update.json ein, die du selbst bereitstellst: {"versionCode": 2, "versionName": "1.1", "apk": "ipvio.apk"}. Die neue APK muss mit demselben Schlüssel signiert sein wie die installierte, sonst lehnt Android sie ab.¦Voer het adres in van een klein bestand update.json dat je zelf beschikbaar stelt: {"versionCode": 2, "versionName": "1.1", "apk": "ipvio.apk"}. De nieuwe APK moet met dezelfde sleutel zijn ondertekend als de geïnstalleerde, anders weigert Android hem.
+Trage die Adresse einer kleinen Datei update.json ein, die du selbst bereitstellst: {"versionCode": 2, "versionName": "1.1", "apk": "litestream.apk"}. Die neue APK muss mit demselben Schlüssel signiert sein wie die installierte, sonst lehnt Android sie ab.¦Voer het adres in van een klein bestand update.json dat je zelf beschikbaar stelt: {"versionCode": 2, "versionName": "1.1", "apk": "litestream.apk"}. De nieuwe APK moet met dezelfde sleutel zijn ondertekend als de geïnstalleerde, anders weigert Android hem.
 Startet die nächste Folge, sobald der Abspann beginnt. Geht nur, wenn für die Serie Abspann-Zeiten bekannt sind (TheIntroDB); sonst bleibt es beim Hinweis in den letzten 30 Sekunden.¦Start de volgende aflevering zodra de aftiteling begint. Werkt alleen als voor de serie aftitelingtijden bekend zijn (TheIntroDB); anders blijft het bij de melding in de laatste 30 seconden.
 Zeigt die aktuelle Uhrzeit beim Abspielen in einer Ecke (nicht, solange die Steuerleiste offen ist).¦Toont tijdens het afspelen de actuele tijd in een hoek (niet zolang de bedieningsbalk open is).
 Oben rechts¦Rechtsboven
@@ -239,7 +239,7 @@ Mit der Handy-Kamera scannen¦Scannen met de camera van je telefoon
 Folgen werden geladen …¦Afleveringen worden geladen …
 Die Folgen konnten nicht geladen werden. Verbindung oder Zugang prüfen.¦De afleveringen konden niet worden geladen. Controleer de verbinding of toegang.
 Dieser QR-Code ist der PayPal-Link für meine Spende. Mit der Handy-Kamera scannen, dann öffnet sich PayPal.¦Deze QR-code is de PayPal-link voor mijn donatie. Scan hem met de camera van je telefoon, dan opent PayPal.
-Unterstütze IPVIO Stream¦Steun IPVIO Stream
+Unterstütze LiteStream¦Steun LiteStream
 Raster & Ansicht¦Raster & weergave
 American Football¦American football
 Basketball¦Basketbal
@@ -269,7 +269,7 @@ Dein Anbieter erlaubt vermutlich nur eine Verbindung gleichzeitig. Frage nach ei
 Die Verbindung ist zu langsam oder wurde abgelehnt. Ein Sender in niedrigerer Qualität hilft oft.¦De verbinding is te traag of geweigerd. Een zender in lagere kwaliteit helpt vaak.
 Dein Gerät schafft zwei Videos gleichzeitig nicht. Wähle für beide Bilder SD-Sender.¦Je apparaat kan geen twee video's tegelijk aan. Kies SD-zenders voor beide beelden.
 Probiere einen anderen Sender oder eine niedrigere Qualität.¦Probeer een andere zender of een lagere kwaliteit.
-Schon ein anderes Gerät mit IPVIO Stream? Spiele die Sicherung ein: Playlists, Zugangsdaten, Verlauf, Favoriten und Einstellungen sind danach sofort da.¦Heb je al een ander apparaat met IPVIO Stream? Speel de back-up in: afspeellijsten, inloggegevens, geschiedenis, favorieten en instellingen zijn meteen aanwezig.
+Schon ein anderes Gerät mit LiteStream? Spiele die Sicherung ein: Playlists, Zugangsdaten, Verlauf, Favoriten und Einstellungen sind danach sofort da.¦Heb je al een ander apparaat met LiteStream? Speel de back-up in: afspeellijsten, inloggegevens, geschiedenis, favorieten en instellingen zijn meteen aanwezig.
 Sicherung von anderem Gerät einspielen¦Back-up van ander apparaat inspelen
 Keine gültige Sicherung gefunden.¦Geen geldige back-up gevonden.
 Auf diesem Gerät gibt es keine Dateiauswahl. Spiele die Sicherung über die Handy-Seite rechts ein.¦Dit apparaat heeft geen bestandskiezer. Speel de back-up in via de telefoonpagina rechts.

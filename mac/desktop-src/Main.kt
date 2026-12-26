@@ -19,6 +19,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -82,6 +83,13 @@ fun main() {
     application {
         val state = rememberWindowState(size = DpSize(1280.dp, 800.dp))
         var created by remember { mutableStateOf(false) }
+        LaunchedEffect(AppNav.desktopFullscreen) {
+            if (AppNav.desktopFullscreen) state.placement = WindowPlacement.Fullscreen
+            else if (state.placement == WindowPlacement.Fullscreen) state.placement = WindowPlacement.Floating
+        }
+        LaunchedEffect(state.placement) {
+            AppNav.desktopFullscreen = state.placement == WindowPlacement.Fullscreen
+        }
         LaunchedEffect(state.isMinimized) {
             if (!created) { activity.dispatch(Lifecycle.Event.ON_CREATE); created = true }
             if (state.isMinimized) { activity.dispatch(Lifecycle.Event.ON_PAUSE); activity.dispatch(Lifecycle.Event.ON_STOP) }
@@ -101,8 +109,12 @@ fun main() {
                 KeyCompat.onEvent(e)
                 if (e.type == KeyEventType.KeyDown) {
                     Calm.onKey()
-                    if (e.key == Key.F11 || (e.key == Key.F && e.isMetaPressed)) {
-                        state.placement = if (state.placement == WindowPlacement.Fullscreen) WindowPlacement.Floating else WindowPlacement.Fullscreen
+                    if (e.key == Key.F11 || (e.key == Key.F && e.isMetaPressed && e.isCtrlPressed)) {
+                        if (KeyCompat.repeatCountFor(e.key) == 0) AppNav.desktopFullscreen = state.placement != WindowPlacement.Fullscreen
+                        return@Window true
+                    }
+                    if (e.key == Key.Escape && state.placement == WindowPlacement.Fullscreen) {
+                        AppNav.desktopFullscreen = false
                         return@Window true
                     }
                     // Esc is "Back" (the remote's Back key on Android TV)
@@ -122,7 +134,9 @@ fun main() {
 
 @Composable
 private fun TrackWindowSize() {
-    val size = LocalWindowInfo.current.containerSize
+    val info = LocalWindowInfo.current
+    LaunchedEffect(info.isWindowFocused) { if (!info.isWindowFocused) KeyCompat.reset() }
+    val size = info.containerSize
     android.view.WindowSize.width = size.width
     android.view.WindowSize.height = size.height
 }

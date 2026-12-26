@@ -93,6 +93,18 @@ internal object ContextChecks {
 }
 
 class ShimTests {
+    @Test fun delayedCallbacksCanBeCancelled() {
+        val handler = android.os.Handler()
+        val called = java.util.concurrent.atomic.AtomicInteger()
+        val done = java.util.concurrent.CountDownLatch(1)
+        val r = Runnable { called.incrementAndGet() }
+        handler.postDelayed(r, 25); handler.postDelayed(r, 25)
+        handler.removeCallbacks(r)
+        handler.postDelayed({ done.countDown() }, 100)
+        check(done.await(3, java.util.concurrent.TimeUnit.SECONDS))
+        check(called.get() == 0)
+    }
+
     @Test fun jsonReader() = JsonChecks.jsonMain()
     @Test fun preferencesUriBase64() = PrefsChecks.prefsMain()
     @Test fun contextAlarmsServices() = ContextChecks.contextMain()

@@ -50,7 +50,8 @@ object Lang {
 
     fun tr(s: String): String {
         val i = index
-        return if (i == 0) s else I18nCore.translate(s, i)
+        val translated = if (i == 0) s else I18nCore.translate(s, i)
+        return if (android.os.Build.MODEL == "Mac") translated.replace("LiteStream TV", "LiteStream") else translated
     }
 }
 

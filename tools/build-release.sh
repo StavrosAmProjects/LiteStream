@@ -20,12 +20,15 @@ module_image="$(find "$built_app/Contents" -type f -path "*/lib/modules" -print 
 test -n "$module_image"
 jimage_tool="$JAVA_HOME/bin/jimage"
 test -x "$jimage_tool"
-"$jimage_tool" list "$module_image" | /usr/bin/grep -q 'java/lang/management/ManagementFactory.class'
-"$jimage_tool" list "$module_image" | /usr/bin/grep -q 'com/sun/management/OperatingSystemMXBean.class'
+runtime_classes="$project_root/mac/build/runtime-classes.txt"
+"$jimage_tool" list "$module_image" > "$runtime_classes"
+/usr/bin/grep -q 'java/lang/management/ManagementFactory.class' "$runtime_classes"
+/usr/bin/grep -q 'com/sun/management/OperatingSystemMXBean.class' "$runtime_classes"
 echo "Verified packaged runtime: java.management + jdk.management"
 
 release_dir="$project_root/release"
 mkdir -p "$release_dir"
+cp "$project_root/LICENSE" "$project_root/NOTICE.md" "$release_dir/"
 /bin/rm -rf "$release_dir/LiteStream.app"
 /usr/bin/ditto "$built_app" "$release_dir/LiteStream.app"
 /usr/bin/ditto -c -k --sequesterRsrc --keepParent "$release_dir/LiteStream.app" "$release_dir/LiteStream-macOS-Apple-Silicon.zip"

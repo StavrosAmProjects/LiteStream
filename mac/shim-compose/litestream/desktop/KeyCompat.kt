@@ -23,6 +23,8 @@ object KeyCompat {
         }
     }
 
+    fun reset() { held = null; repeats = 0; since = 0L }
+
     internal fun repeatCountFor(k: Key): Int = if (k == held) repeats else 0
     internal fun longPressFor(k: Key): Boolean = k == held && repeats > 0 && System.currentTimeMillis() - since >= 500
 

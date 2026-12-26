@@ -232,6 +232,7 @@ fun PlayerScreen(req: PlayReq, zapList: List<Item>, liveAll: List<Item>, seriesI
     var playing by remember { mutableStateOf(true) }
     // Live (round 14): open straight with the control bar showing channel and show instead of the short info box
     var controls by remember { mutableStateOf(true) }
+    val desktop = android.os.Build.MODEL == "Mac"
     var focusSeek by remember { mutableStateOf(false) }
     var panel by remember { mutableStateOf(Panel.NONE) }
     // Technical info and subtitle search (OpenSubtitles)
@@ -701,8 +702,12 @@ fun PlayerScreen(req: PlayReq, zapList: List<Item>, liveAll: List<Item>, seriesI
         // If the player hangs in buffering for a long time (dead connection without an error): reconnect up to twice
         var bufSince = 0L
         var wdTries = 0
+        var watched = cur
+        var disposed = false
         val tick = object : Runnable {
             override fun run() {
+                if (disposed) return
+                if (watched != cur) { watched = cur; bufSince = 0L; wdTries = 0 }
                 saveProgress()
                 val nowT = System.currentTimeMillis()
                 if (player.playbackState == Player.STATE_BUFFERING && player.playWhenReady && !pError) {
@@ -710,7 +715,7 @@ fun PlayerScreen(req: PlayReq, zapList: List<Item>, liveAll: List<Item>, seriesI
                     else if (nowT - bufSince > LiveRecoverLogic.stallMs(cur.live) && (cur.live || wdTries < 2)) {
                         // Live: reconnect without limit (like a receiver), movie/series: twice
                         wdTries++; bufSince = nowT
-                        msg = if (cur.live) "Verbindung hängt – neuer Versuch ($wdTries)" else "Verbindung hängt – neuer Versuch ($wdTries/2)"
+                        if (!cur.live || wdTries > LiveRecoverLogic.SILENT_TRIES) msg = if (cur.live) "Verbindung hängt – neuer Versuch ($wdTries)" else "Verbindung hängt – neuer Versuch ($wdTries/2)"
                         if (cur.live && cur.archive == null) LiveTimeshift.reconnect(player) else player.prepare()
                     }
                 } else {
@@ -765,7 +770,13 @@ fun PlayerScreen(req: PlayReq, zapList: List<Item>, liveAll: List<Item>, seriesI
                     retries++
                     if (LiveRecoverLogic.showMessage(liveNow, retries, e.errorCode))
                         msg = if (liveNow) "Verbindung unterbrochen – neuer Versuch ($retries)" else "Verbindung unterbrochen – neuer Versuch ($retries/3)"
-                    h.postDelayed({ if (liveNow) LiveTimeshift.reconnect(player) else player.prepare() }, LiveRecoverLogic.retryDelayMs(liveNow, retries, e.errorCode))
+                    val failed = cur
+                    val failedItem = player.currentMediaItem
+                    h.postDelayed({
+                        if (!disposed && cur == failed && player.currentMediaItem == failedItem && player.playerError === e && player.playWhenReady) {
+                            if (liveNow) LiveTimeshift.reconnect(player) else player.prepare()
+                        }
+                    }, LiveRecoverLogic.retryDelayMs(liveNow, retries, e.errorCode))
                 } else {
                     // Finally failed: remember the link (only if the link is the cause) and try another source
                     if (cur.archive == null && DeadLinkLogic.counts(status, decoder, DeviceCaps.online(ctx))) DeadLinks.fail(ctx, cur.url, DeadLinkLogic.permanent(status))
@@ -803,7 +814,10 @@ fun PlayerScreen(req: PlayReq, zapList: List<Item>, liveAll: List<Item>, seriesI
                     readySince = 0L
                     if (cur.live && cur.archive == null && liveEnds <= LiveRecoverLogic.MAX_ENDS) {
                         if (liveEnds > LiveRecoverLogic.SILENT_TRIES) msg = "Stream beendet – verbinde neu …"
-                        h.postDelayed({ LiveTimeshift.reconnect(player) }, 800L)
+                        val ended = cur
+                        h.postDelayed({
+                            if (!disposed && cur == ended && player.playbackState == Player.STATE_ENDED && player.playWhenReady) LiveTimeshift.reconnect(player)
+                        }, 800L)
                     } else onEnded()
                 }
             }
@@ -830,6 +844,7 @@ fun PlayerScreen(req: PlayReq, zapList: List<Item>, liveAll: List<Item>, seriesI
         AppNav.playing = true
         RemoteHub.player = player
         onDispose {
+            disposed = true
             AppNav.playing = false
             if (RemoteHub.player === player) RemoteHub.player = null
             // Detail page remembers the last played episode (also after "Next episode")
@@ -858,10 +873,10 @@ fun PlayerScreen(req: PlayReq, zapList: List<Item>, liveAll: List<Item>, seriesI
                 }
                 Lifecycle.Event.ON_RESUME -> {
                     // Return from standby/other app: if the player hangs after an error, reconnect
-                    if (player.playerError != null && resumeAfter) { retries = 0; player.prepare() }
+                    if (player.playerError != null && resumeAfter && !(desktop && cur.live)) { retries = 0; player.prepare() }
                     if (resumeAfter) {
                         resumeAfter = false
-                        if (cur.live) player.seekToDefaultPosition()
+                        if (cur.live) { if (desktop) LiveTimeshift.reconnect(player) else player.seekToDefaultPosition() }
                         player.play()
                     }
                     ScreenAwake.apply()
@@ -882,8 +897,8 @@ fun PlayerScreen(req: PlayReq, zapList: List<Item>, liveAll: List<Item>, seriesI
                     if (player.playerError != null) {
                         retries = 0
                         msg = "Verbindung wieder da – lade neu …"
-                        if (cur.live) player.seekToDefaultPosition()
-                        player.prepare()
+                        if (cur.live && android.os.Build.MODEL == "Mac") LiveTimeshift.reconnect(player)
+                        else { if (cur.live) player.seekToDefaultPosition(); player.prepare() }
                     }
                 }
             }
@@ -1003,9 +1018,15 @@ fun PlayerScreen(req: PlayReq, zapList: List<Item>, liveAll: List<Item>, seriesI
             while (true) { epg = Epg.now(it); delay(60_000) }
         }
     }
+    LaunchedEffect(AppNav.desktopFullscreen) {
+        if (desktop && AppNav.desktopFullscreen) {
+            controls = false; panel = Panel.NONE; showChannels = false; showCats = false; showGuide = false
+            banner = false; epBanner = false; miniBar = false; techOn = false
+        }
+    }
     // Hide the control bar after a configurable time without a key press. Every key press restarts the timer.
-    LaunchedEffect(controls, panel, showChannels, showGuide, playing) {
-        if (controls && panel == Panel.NONE && !showChannels && !showGuide && (playing || cur.live)) {
+    LaunchedEffect(controls, panel, showChannels, showGuide, playing, AppNav.desktopFullscreen) {
+        if (controls && panel == Panel.NONE && !showChannels && !showGuide && (playing || cur.live || (desktop && AppNav.desktopFullscreen))) {
             snapshotFlow { interact }.collectLatest {
                 delay(AppSettings.hideSec * 1000L)
                 controls = false
@@ -1076,10 +1097,30 @@ fun PlayerScreen(req: PlayReq, zapList: List<Item>, liveAll: List<Item>, seriesI
     LaunchedEffect(miniTick) { if (miniTick > 0) { delay(1800); miniBar = false } }
 
     Box(
-        Modifier.fillMaxSize().background(Color.Black)
+        Modifier.fillMaxSize().background(Color.Black).then(if (desktop) Modifier.pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        if (event.type == androidx.compose.ui.input.pointer.PointerEventType.Move) {
+                            interact = System.currentTimeMillis()
+                            if (!Boomer.enabled && panel == Panel.NONE && !showChannels && !showGuide) controls = true
+                        }
+                    }
+                }
+            } else Modifier)
             .focusRequester(rootFocus)
             .onPreviewKeyEvent { e ->
                 interact = System.currentTimeMillis()
+                if (desktop && e.type == KeyEventType.KeyDown && e.key == Key.Spacebar && panel == Panel.NONE && !showChannels && !showGuide) {
+                    if (e.nativeKeyEvent.repeatCount == 0) togglePlay()
+                    return@onPreviewKeyEvent true
+                }
+                if (desktop && e.type == KeyEventType.KeyDown && panel == Panel.NONE && !showChannels && !showGuide) {
+                    if (e.key == Key.M && e.nativeKeyEvent.repeatCount == 0) { controls = !controls; return@onPreviewKeyEvent true }
+                    if (cur.live && (e.key == Key.PageUp || e.key == Key.PageDown)) {
+                        zap(if (e.key == Key.PageUp) -1 else 1); return@onPreviewKeyEvent true
+                    }
+                }
                 // Handle back ourselves: otherwise Compose first only removes the focus and the menu stays open
                 if (e.key == Key.Back) {
                     if (e.type == KeyEventType.KeyUp) handleBack()
@@ -1249,8 +1290,13 @@ fun PlayerScreen(req: PlayReq, zapList: List<Item>, liveAll: List<Item>, seriesI
                         interact = System.currentTimeMillis()
                         if (!Boomer.enabled && panel == Panel.NONE && !showChannels && !showGuide) controls = !controls
                     },
-                    onDoubleTap = { o ->
+                    onDoubleTap = doubleTap@{ o ->
                         interact = System.currentTimeMillis()
+                        if (desktop) {
+                            AppNav.desktopFullscreen = !AppNav.desktopFullscreen
+                            controls = false
+                            return@doubleTap
+                        }
                         val third = size.width / 3f
                         val dir = if (o.x < third) -1 else if (o.x > third * 2) 1 else 0
                         when {
@@ -1327,7 +1373,7 @@ fun PlayerScreen(req: PlayReq, zapList: List<Item>, liveAll: List<Item>, seriesI
         if (!cur.live) {
             ScrubCard({ scrubTarget }, { scrubStart }, { turbo }, Modifier.align(Alignment.Center))
         }
-        if (AppSettings.showInfo && !showGuide && !cur.live && !controls) {
+        if (!AppNav.desktopFullscreen && AppSettings.showInfo && !showGuide && !cur.live && !controls) {
             info?.let {
                 Text(
                     it, color = Color(0xD9FFFFFF), fontSize = 13.sp, fontWeight = FontWeight.Medium, style = TNUM,
@@ -1338,7 +1384,7 @@ fun PlayerScreen(req: PlayReq, zapList: List<Item>, liveAll: List<Item>, seriesI
         }
 
         // Episode title when an episode starts
-        if (epBanner && !controls && panel == Panel.NONE && !showGuide && !cur.live) {
+        if (!AppNav.desktopFullscreen && epBanner && !controls && panel == Panel.NONE && !showGuide && !cur.live) {
             Column(
                 Modifier.align(Alignment.TopStart).padding(start = PT.MarginX, top = PT.MarginY)
                     .clip(RoundedCornerShape(DS.RadiusS)).background(Color(0x80000000)).padding(horizontal = 14.dp, vertical = 8.dp)
@@ -1378,7 +1424,7 @@ fun PlayerScreen(req: PlayReq, zapList: List<Item>, liveAll: List<Item>, seriesI
         }
 
         // Short channel banner when switching
-        if (banner && cur.live && !Boomer.enabled && !controls && !showChannels && !showGuide) {
+        if (!AppNav.desktopFullscreen && banner && cur.live && !Boomer.enabled && !controls && !showChannels && !showGuide) {
             LiveBanner(curItem, cur.title, if (curIdx >= 0) curIdx + 1 else 0, epg, Modifier.align(Alignment.BottomStart))
         }
         if (Boomer.enabled) BoomerPlayerOverlay(cur.title, bannerTick, boomerFail) { onBack() }
@@ -1393,12 +1439,12 @@ fun PlayerScreen(req: PlayReq, zapList: List<Item>, liveAll: List<Item>, seriesI
             )
         }
 
-        if (AppSettings.clockOn && !controls && panel == Panel.NONE) PClock()
+        if (AppSettings.clockOn && !controls && panel == Panel.NONE && !AppNav.desktopFullscreen) PClock()
         if (techOn) PTechOverlay(player)
 
         // ---------------------------------------------------------------- Skip & next episode
         val seg0 = activeSeg?.takeIf { segVisible || controls }
-        if ((seg0 != null || showNextCard) && panel == Panel.NONE && !showChannels && !showGuide) {
+        if ((!AppNav.desktopFullscreen || controls) && (seg0 != null || showNextCard) && panel == Panel.NONE && !showChannels && !showGuide) {
             Column(
                 Modifier.align(Alignment.BottomEnd).padding(end = PT.MarginX, bottom = if (controls) 236.dp else 84.dp),
                 horizontalAlignment = Alignment.End,

@@ -233,7 +233,7 @@ object LiveTimeshift {
             t != null && !t.closed && t.failure == null -> { t.kick(); goLive(player) }
             // Buffer failed (e.g. login rejected): continue directly from the server, without buffer
             t != null -> { val u = t.url; stop(); openStream(player, u, 0L) }
-            else -> { player.seekToDefaultPosition(); player.prepare() }
+            else -> player.currentMediaItem?.let { player.setMediaItem(it, 0L); player.prepare() }
         }
     }
 }

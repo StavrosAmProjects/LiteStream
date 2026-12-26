@@ -25,10 +25,9 @@ interface FrameEngine { val frame: State<ImageBitmap?> }
 @Composable
 fun VideoFrameView(view: PlayerView, modifier: Modifier) {
     val engine = (view.player as? ExoPlayer)?.engineForUi as? FrameEngine
-    val frame: ImageBitmap? = engine?.frame?.value
     val mode = view.resizeMode
     Canvas(modifier.background(Color.Black)) {
-        val img = frame ?: return@Canvas
+        val img = engine?.frame?.value ?: return@Canvas
         val cw = size.width; val ch = size.height
         val fw = img.width.toFloat(); val fh = img.height.toFloat()
         if (cw <= 0f || ch <= 0f || fw <= 0f || fh <= 0f) return@Canvas

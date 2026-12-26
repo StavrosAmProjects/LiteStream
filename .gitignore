@@ -9,3 +9,7 @@ build-errors*.txt
 # Keep the shared map while omitting machine-specific Graphify caches.
 graphify-out/cache/
 graphify-out/.graphify*
+
+/release/
+/graphify-out/20??-??-??/
+/graphify-out/.rebuild.lock

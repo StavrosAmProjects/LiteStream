@@ -85,6 +85,10 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
 }
 
+tasks.processResources {
+    from("../LICENSE", "../NOTICE.md")
+}
+
 tasks.test {
     useJUnit()
     systemProperty("java.awt.headless", "true")
@@ -102,7 +106,7 @@ compose.desktop {
             includeAllModules = true
             modules("java.management", "jdk.management")
             packageName = "LiteStream"
-            packageVersion = "1.0.0"
+            packageVersion = "1.0.9"
             macOS {
                 bundleID = "com.litestream.mac"
                 iconFile.set(project.file("icons/LiteStream.icns"))

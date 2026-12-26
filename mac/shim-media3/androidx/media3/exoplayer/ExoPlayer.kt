@@ -41,6 +41,7 @@ class ExoPlayer private constructor(private val engine: PlayerEngine, private va
 
     private val listeners = CopyOnWriteArrayList<Player.Listener>()
     private var released = false
+    @Volatile private var generation = 0L
 
     // ---- state (UI thread) ----
     private var state = Player.STATE_IDLE
@@ -93,8 +94,14 @@ class ExoPlayer private constructor(private val engine: PlayerEngine, private va
             if (seekable && lengthMs > 0 && lastTimeMs >= lengthMs - 3_000) { active = false; setState(Player.STATE_ENDED) }
             else fail(EngineError(EngineError.Kind.NETWORK, "Stream closed by the server"))
         }
-        override fun onError(error: EngineError) = post { if (active || state != Player.STATE_IDLE) fail(error) }
-        override fun onTimeChanged(ms: Long) = post { lastTimeMs = ms; lastWall = clock() }
+        override fun onError(error: EngineError) = post { if (active) fail(error) }
+        override fun onTimeChanged(ms: Long) = post {
+            if (!active) return@post
+            val advanced = ms > lastTimeMs
+            lastTimeMs = ms; lastWall = clock()
+            // VLC may not send a final 100% buffering event for live streams.
+            if (advanced && wantPlay && state == Player.STATE_BUFFERING) setState(Player.STATE_READY)
+        }
         override fun onLengthChanged(ms: Long) = post { lengthMs = ms }
         override fun onSeekableChanged(seekable: Boolean) = post { this@ExoPlayer.seekable = seekable }
         override fun onTracksChanged() = post { if (active) refreshTracks() }
@@ -104,7 +111,10 @@ class ExoPlayer private constructor(private val engine: PlayerEngine, private va
         }
     }) }
 
-    private fun post(r: () -> Unit) { dispatcher.invoke(Runnable { if (!released) r() }) }
+    private fun post(r: () -> Unit) {
+        val token = generation
+        dispatcher.invoke(Runnable { if (!released && token == generation) r() })
+    }
 
     // ---------------------------------------------------------------- Player API
 
@@ -163,23 +173,24 @@ class ExoPlayer private constructor(private val engine: PlayerEngine, private va
         if (released) return
         val it = item?.localConfiguration ?: return
         val from = if (active || state != Player.STATE_IDLE) lastTimeMs else startMs
-        error = null; active = true; ownStopAt = clock()
+        generation++; error = null; active = true; ownStopAt = clock()
         seekable = false; lengthMs = 0; groups = emptyList(); tracks = Tracks.EMPTY; size = VideoSize.UNKNOWN
         lastTimeMs = from; lastWall = clock()
         val subs = it.subtitleConfigurations
         engine.setVideoSizeLimit(params.maxVideoWidth, params.maxVideoHeight)
+        setState(Player.STATE_BUFFERING)
         engine.open(it.uri.toString(), from, OpenOptions(
             cachingMs = loadControl?.minBufferMs?.coerceIn(1_000, 15_000) ?: 3_000,
             subtitleUris = subs.map { s -> s.uri.toString() }, subtitleLanguages = subs.map { s -> s.language },
         ))
         engine.setVolume(vol); if (rate != 1f) engine.setRate(rate)
-        setState(Player.STATE_BUFFERING)
     }
 
     override fun play() { playWhenReady = true }
     override fun pause() { playWhenReady = false }
 
     override fun stop() {
+        generation++
         if (active) { ownStopAt = clock(); active = false; engine.stop() }
         startMs = lastTimeMs
         setState(Player.STATE_IDLE)
@@ -226,9 +237,9 @@ class ExoPlayer private constructor(private val engine: PlayerEngine, private va
 
     private fun setState(s: Int) {
         if (s == state && s == lastSentState) { sendPlaying(); return }
-        val ps = isPlaying; state = s
+        state = s
         if (lastSentState != s) { lastSentState = s; listeners.forEach { it.onPlaybackStateChanged(s) } }
-        if (ps != isPlaying) sendPlaying() else sendPlaying()
+        sendPlaying()
     }
 
     private fun sendPlaying() {
@@ -249,8 +260,10 @@ class ExoPlayer private constructor(private val engine: PlayerEngine, private va
         val cause: Throwable? = e.cause ?: if (e.kind == EngineError.Kind.HTTP && e.httpStatus > 0)
             HttpDataSource.InvalidResponseCodeException(e.httpStatus, e.message, null, emptyMap()) else null
         val ex = PlaybackException(e.message, cause, code)
-        if (active) { ownStopAt = clock(); engine.stop() }
+        generation++
+        val wasActive = active
         active = false
+        if (wasActive) { ownStopAt = clock(); engine.stop() }
         error = ex
         startMs = lastTimeMs
         setState(Player.STATE_IDLE)

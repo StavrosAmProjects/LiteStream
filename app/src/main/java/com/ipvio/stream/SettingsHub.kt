@@ -64,9 +64,7 @@ private val CATS = listOf(
     Cat(AIcon.Sliders, "Startseite anpassen", "Reihen und Widgets wählen und ordnen"),
     Cat(AIcon.Info, "Über LiteStream TV", "Version, Quellen, Updates"),
     // Resets every settings tab at once (each tab 0..8 has its own reset for just that tab)
-    Cat(AIcon.Warning, "Alles zurücksetzen", "Alle Einstellungen auf Standard"),
-    // Donate is always the very last entry
-    Cat(AIcon.HeartFilled, "Spende", "Unterstütze IPVIO Stream")
+    Cat(AIcon.Warning, "Alles zurücksetzen", "Alle Einstellungen auf Standard")
 )
 
 /** Open a settings page directly (e.g. profile circle at the top with only one profile: page "Profiles"). */
@@ -152,7 +150,6 @@ fun SettingsHub(onAdd: () -> Unit, reload: () -> Unit, onEditProvider: (Int) -> 
                 17 -> HomeLayoutPage(ctx)
                 15 -> ListImportPage(ctx)
                 SettingsNav.RESET_ALL -> ResetAllPage(ctx)
-                SettingsNav.RESET_ALL + 1 -> DonateSection(ctx)
                 else -> AboutPage(ctx)   // 18
             }
             // Every settings tab ends with a way back to the defaults. It resets only the settings of the tab that is open.
@@ -640,11 +637,11 @@ private fun StoragePage(ctx: Context) {
     }
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         PillButton("Sicherung mit Playlists speichern …") {
-            try { saveAsFull.launch("ipvio_backup_full.json") }
+            try { saveAsFull.launch("litestream_backup_full.json") }
             catch (e: Exception) { backupMsg = "Auf diesem Gerät gibt es keine Dateiauswahl. Nutze die Übertragung im WLAN." }
         }
         PillButton("Sicherung speichern unter …") {
-            try { saveAs.launch("ipvio_backup.json") }
+            try { saveAs.launch("litestream_backup.json") }
             catch (e: Exception) { backupMsg = "Auf diesem Gerät gibt es keine Dateiauswahl. Nutze „Sicherung erstellen“." }
         }
         ConfirmPill("Sicherung aus Datei laden …") {

@@ -1,8 +1,5 @@
 package android.os
 
-import java.util.concurrent.Executors
-import java.util.concurrent.ScheduledExecutorService
-import java.util.concurrent.TimeUnit
 import javax.swing.SwingUtilities
 
 object Build {
@@ -30,21 +27,29 @@ class Looper private constructor() {
 /** Posts onto the UI thread (Swing event thread, which Compose Desktop uses). */
 open class Handler(@Suppress("UNUSED_PARAMETER") looper: Looper? = null) {
     constructor() : this(null)
-    private val pending = java.util.concurrent.ConcurrentHashMap<Runnable, java.util.concurrent.ScheduledFuture<*>>()
+    private val pending = mutableMapOf<Runnable, MutableSet<javax.swing.Timer>>()
 
     fun post(r: Runnable): Boolean { SwingUtilities.invokeLater(r); return true }
     fun post(block: () -> Unit): Boolean { SwingUtilities.invokeLater { block() }; return true }
     fun postDelayed(r: Runnable, delayMs: Long): Boolean {
-        val f = TIMER.schedule({ SwingUtilities.invokeLater(r) }, delayMs, TimeUnit.MILLISECONDS)
-        pending[r] = f
+        val timer = javax.swing.Timer(delayMs.coerceIn(0, Int.MAX_VALUE.toLong()).toInt(), null)
+        timer.isRepeats = false
+        timer.addActionListener {
+            val run = synchronized(pending) {
+                val set = pending[r]
+                val removed = set?.remove(timer) == true
+                if (set?.isEmpty() == true) pending.remove(r)
+                removed
+            }
+            if (run) r.run()
+        }
+        synchronized(pending) { pending.getOrPut(r) { mutableSetOf() }.add(timer); timer.start() }
         return true
     }
     fun postDelayed(block: () -> Unit, delayMs: Long): Boolean = postDelayed(Runnable { block() }, delayMs)
-    fun removeCallbacks(r: Runnable) { pending.remove(r)?.cancel(false) }
-    fun removeCallbacksAndMessages(@Suppress("UNUSED_PARAMETER") token: Any?) { pending.values.forEach { it.cancel(false) }; pending.clear() }
-
-    private companion object {
-        val TIMER: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "handler-timer").apply { isDaemon = true } }
+    fun removeCallbacks(r: Runnable) { synchronized(pending) { pending.remove(r)?.forEach { it.stop() } } }
+    fun removeCallbacksAndMessages(@Suppress("UNUSED_PARAMETER") token: Any?) {
+        synchronized(pending) { pending.values.flatten().forEach { it.stop() }; pending.clear() }
     }
 }
 

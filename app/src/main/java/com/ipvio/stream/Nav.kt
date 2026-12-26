@@ -72,6 +72,7 @@ object NavState {
  *   (e.g. Start → Search). The old screen's sidebar is already gone and can no longer do that.
  */
 object AppNav {
+    var desktopFullscreen by androidx.compose.runtime.mutableStateOf(false)
     var homeSignal by androidx.compose.runtime.mutableIntStateOf(0)
     /** The View settings ask the movie area to open its categories screen (counts up). */
     var openCatsSignal by androidx.compose.runtime.mutableIntStateOf(0)

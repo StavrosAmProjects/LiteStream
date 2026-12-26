@@ -67,7 +67,7 @@ object PlayerFacadeChecks {
 
     fun runAll(): Int {
         failures = 0
-        startAndPlay(); startPaused(); position(); httpError(); liveClosed(); vodNearEnd(); ended(); tracks(); videoLimit(); retry(); liveDefaultPosition(); release(); speedAndVolume(); subtitles()
+        startAndPlay(); staleBuffering(); staleEvents(); startPaused(); position(); httpError(); liveClosed(); vodNearEnd(); ended(); tracks(); videoLimit(); retry(); liveDefaultPosition(); release(); speedAndVolume(); subtitles()
         return failures
     }
 
@@ -86,6 +86,34 @@ object PlayerFacadeChecks {
         e.l!!.onBuffering(40f); eq("rebuffer", p.playbackState, Player.STATE_BUFFERING); check("not playing while buffering", !p.isPlaying)
         e.l!!.onBuffering(100f); eq("recovered", p.playbackState, Player.STATE_READY)
         eq("live duration unset", p.duration, C.TIME_UNSET); check("live", p.isCurrentMediaItemLive)
+    }
+
+    private fun staleBuffering() {
+        val (p, e, _) = setup()
+        p.setMediaItem(item(), 0); p.prepare()
+        e.l!!.onBuffering(25f)
+        e.l!!.onTimeChanged(0)
+        eq("no progress keeps buffering", p.playbackState, Player.STATE_BUFFERING)
+        e.l!!.onTimeChanged(1000)
+        eq("real progress clears stale buffering", p.playbackState, Player.STATE_READY)
+        p.pause()
+        e.l!!.onBuffering(20f); e.l!!.onTimeChanged(2000)
+        check("paused progress does not claim playback", !p.isPlaying)
+    }
+
+    private fun staleEvents() {
+        val (p, e, r) = setup()
+        p.setMediaItem(item(), 0); p.prepare()
+        val queue = mutableListOf<Runnable>()
+        ExoPlayer.dispatcher = { queue += it }
+        e.l!!.onError(EngineError(EngineError.Kind.NETWORK))
+        e.l!!.onTimeChanged(90_000)
+        p.setMediaItem(item("http://x/new.ts"), 0); p.prepare()
+        queue.forEach { it.run() }
+        eq("old error ignored", r.errors.size, 0)
+        eq("new channel starts at zero", p.currentPosition, 0L)
+        ExoPlayer.dispatcher = { it.run() }
+        p.release()
     }
 
     private fun startPaused() {
