@@ -45,4 +45,4 @@ Reviewed against the feature branch on 2 December 2026. A listed feature means i
 
 ## Distribution status
 
-The source is maintained on the `codex/litestream-tv-fork` feature branch. The fork's first public signed release and in-app update feed are not configured yet. Build and data-transfer notes are in [RELEASE.md](RELEASE.md).
+The source is maintained on the `Litestream-Development` branch. The repository update feed is configured, but no public signed APK has been published yet. Build, signing and data-transfer notes are in [RELEASE.md](RELEASE.md).

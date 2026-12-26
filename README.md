@@ -67,7 +67,7 @@ Litestream.Future's product direction, branding, TV-first experience, and fork-s
 - Profiles ("Who's watching?"), parental controls with PIN
 - History, my list, favourites, backup and restore of settings
 - Transfer to another device over Wi-Fi, optional Google Drive backup
-- In-app update support for LiteStream GitHub Releases (the update feed is not configured yet)
+- In-app update support from this repository's signed Android TV update feed
 
 **Look and feel**
 - Navy-based interface, 12 colour themes, 5 backgrounds, custom colours
@@ -124,7 +124,7 @@ cd LITESTREAM
 ./gradlew assembleDebug        # Windows: gradlew.bat assembleDebug
 ```
 
-The APK is then in `app/build/outputs/apk/debug/`. Release signing and the in-app update source are not configured yet; see [docs/RELEASE.md](docs/RELEASE.md). Every Litestream.Future release must use the same signing key.
+The debug APK is then in `app/build/outputs/apk/debug/`. It is only for local testing and is never an in-app update. Signed release publishing and the repository update feed are documented in [docs/RELEASE.md](docs/RELEASE.md). Every Litestream.Future release must use the same signing key.
 
 Package ID: `com.litestream.tv`. It installs alongside IPVIO Stream, whose app data remains separate. Export an IPVIO backup and import it in Litestream.Future to move settings and playlists. Keep IPVIO installed until the restore is confirmed.
 

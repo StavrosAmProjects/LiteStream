@@ -25,7 +25,7 @@ data class UpdateInfo(
 
 /**
  * Update from within the app.
- * Updates check this fork's signed release feed by default. The app shows
+ * Updates check this repository's signed release feed by default. The app shows
  * "Update available" in the bell at the top right and installs on a button press. Android always asks once
  * (for apps outside the Play Store it does not work entirely without confirmation).
  *
@@ -41,8 +41,8 @@ data class UpdateInfo(
  * key (see docs/RELEASE.md). Otherwise Android rejects the installation.
  */
 object AppUpdate {
-    /** Empty until this fork has its own release repository. */
-    const val DEFAULT_URL = "https://api.github.com/repos/StavrosAmProjects/LiteStream/releases/latest"
+    /** Version manifest and signed APK are kept together on Litestream-Development. */
+    const val DEFAULT_URL = "https://raw.githubusercontent.com/StavrosAmProjects/LiteStream/Litestream-Development/update/android-tv/update.json"
 
     /** Found update (for the bell), null = none known. */
     var available by mutableStateOf<UpdateInfo?>(null)
@@ -76,7 +76,8 @@ object AppUpdate {
         runCatching {
             val u = url(c)
             if (u.isBlank()) error("Keine Update-Adresse eingetragen")
-            val res = fetch(c, u, strict = false)
+            // The built-in repository feed must publish a checksum. Custom feeds keep the existing optional checksum support.
+            val res = fetch(c, u, strict = u == DEFAULT_URL)
             prefs(c).edit().putLong("last", System.currentTimeMillis()).apply()
             available = res
             remember(c, res)
@@ -113,8 +114,11 @@ object AppUpdate {
     }
 
     private fun fromFile(c: Context, u: String, j: JSONObject, strict: Boolean): UpdateInfo? {
-        val m = UpdateLogic.parseManifest(j, strict)
+        // The checked-in placeholder intentionally has no APK or checksum. It is not newer, so it must remain a quiet
+        // "no update" response; any newer built-in manifest still requires the checksum below.
+        val m = UpdateLogic.parseManifest(j, strict = false)
         if (!UpdateLogic.isNewer(currentCode(c), m.code)) return null
+        if (strict && m.sha256 == null) error("Update-Datei unvollständig")
         val apkUrl = UpdateLogic.resolve(u, m.apk)
         if (strict && !apkUrl.startsWith("https://")) error("Update-Datei: Download-Adresse nicht sicher")
         return UpdateInfo(m.code, m.name, apkUrl, m.notes, m.sha256.orEmpty(), m.minSupportedCode, m.mandatory)

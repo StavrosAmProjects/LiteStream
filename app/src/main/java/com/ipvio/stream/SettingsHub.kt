@@ -65,6 +65,7 @@ private val CATS = listOf(
     Cat(AIcon.Info, "Über LiteStream TV", "Version, Quellen, Updates"),
     // Resets every settings tab at once (each tab 0..8 has its own reset for just that tab)
     Cat(AIcon.Warning, "Alles zurücksetzen", "Alle Einstellungen auf Standard"),
+    Cat(AIcon.Lock, "VPN", "WireGuard verbinden und verwalten"),
     // Donate is always the very last entry
     Cat(AIcon.HeartFilled, "Spende", "Unterstütze IPVIO Stream")
 )
@@ -76,6 +77,8 @@ object SettingsNav {
     const val HOME = 17
     /** "Reset all settings" page; the donate page is always the last one (one after this). */
     const val RESET_ALL = 19
+    const val VPN = 20
+    const val DONATE = 21
     var openPage by androidx.compose.runtime.mutableIntStateOf(-1)
 }
 
@@ -152,7 +155,8 @@ fun SettingsHub(onAdd: () -> Unit, reload: () -> Unit, onEditProvider: (Int) -> 
                 17 -> HomeLayoutPage(ctx)
                 15 -> ListImportPage(ctx)
                 SettingsNav.RESET_ALL -> ResetAllPage(ctx)
-                SettingsNav.RESET_ALL + 1 -> DonateSection(ctx)
+                SettingsNav.VPN -> VpnSection(ctx)
+                SettingsNav.DONATE -> DonateSection(ctx)
                 else -> AboutPage(ctx)   // 18
             }
             // Every settings tab ends with a way back to the defaults. It resets only the settings of the tab that is open.
@@ -530,7 +534,6 @@ private fun GeneralPage(ctx: Context) {
 
     SectionTitle("Network")
     DnsSection(ctx)
-    VpnSection(ctx)
 }
 
 internal fun canStartFromBoot(ctx: Context): Boolean =
@@ -1890,8 +1893,8 @@ private fun UpdateSection(ctx: Context) {
         }
     }
     StatusLine(status, color = Muted)
-    Hint(if (BuildConfig.DEBUG) "This is a debug install. Update it with a newer debug APK signed by the same key; the production release feed cannot update this app ID. Your playlists and favourites remain in place." else "Checks use LiteStream's release feed by default. Android can update only the same app package signed with the same key; playlists and favourites stay in place after a compatible update.")
+    Hint(if (BuildConfig.DEBUG) "This is a debug install. Automatic updates stay disabled; it cannot install the production release. Your playlists and favourites remain in place." else "Checks use LiteStream's repository update manifest by default. Android can update only the same app package signed with the same key; playlists and favourites stay in place after a compatible update.")
     var url by remember { mutableStateOf(AppUpdate.url(ctx).takeIf { it != AppUpdate.DEFAULT_URL }.orEmpty()) }
-    Field(url, { url = it; AppUpdate.setUrl(ctx, it) }, "Custom update address (blank = LiteStream releases)")
+    Field(url, { url = it; AppUpdate.setUrl(ctx, it) }, "Custom update address (blank = LiteStream repository)")
 }
 

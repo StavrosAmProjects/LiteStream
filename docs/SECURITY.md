@@ -15,7 +15,7 @@ It has no accounts and no backend of its own. It does open network connections i
 - **Playlist providers entered by the user:** Xtream Codes, M3U (URL or file) and Stalker/Ministra portals.
 - **Optional metadata services with user-supplied keys:** TMDB and OMDb. TheIntroDB needs no key.
 - **Optional networking settings:** custom DNS for OkHttp requests and WireGuard VPN using a configuration supplied by the user. The VPN is off until the user connects and grants Android consent.
-- **GitHub Releases:** LiteStream's in-app update feed is not configured yet; a separate workflow checks upstream `main` for reviewed source updates.
+- **Repository update feed:** LiteStream checks the public `update/android-tv/update.json` manifest only for a newer APK. Before installation it validates the SHA-256 when published, package name, version code and signer certificate.
 
 ## 2. Reporting
 

@@ -32,7 +32,7 @@ External actors and systems (details in [DIAGRAMS.md](DIAGRAMS.md)):
 - **Playlist providers**: Xtream, Stalker/Ministra portals, M3U URLs or files. Provided by the user.
 - **TMDB and OMDb**: metadata, only with the user's own API keys.
 - **ESPN**: data for the sports hub.
-- **GitHub Releases**: upstream source-sync input; the LiteStream in-app update feed is not configured yet.
+- **Repository update feed**: `update/android-tv/update.json` and a matching signed APK provide LiteStream's in-app updates; GitHub Releases remain an upstream source-sync input.
 - **List import sources**: Letterboxd, MAL, Trakt (`ListImport.kt`).
 - **Google Drive**: optional backup/sync implementation retained from IPVIO; LiteStream OAuth configuration needs to be completed before distribution.
 

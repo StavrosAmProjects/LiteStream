@@ -18,6 +18,9 @@ secrets.properties
 *.keystore
 keystore.properties
 *.apk
+!/update/
+!/update/android-tv/
+!/update/android-tv/Litestream.Future.apk
 provider-template.txt
 /app/src/main/assets/private_vpn/
 
