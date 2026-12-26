@@ -15,6 +15,26 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+internal const val dedicatedVpnSettings = true
+
+@Composable
+private fun WatchVpnStatus() {
+    LaunchedEffect(Unit) { while (true) { AppVpn.refresh(); delay(3000) } }
+}
+
+@Composable
+internal fun VpnSettingsSummary(): String {
+    WatchVpnStatus()
+    return when {
+        AppVpn.busy -> "VPN operation in progress"
+        !AppVpn.checked -> "Checking tunnel status…"
+        AppVpn.status == MacWireGuard.Status.ACTIVE -> "Interface active · Manage connection"
+        AppVpn.status == MacWireGuard.Status.CLEANUP -> "Needs attention · Manage connection"
+        !AppVpn.toolsReady -> "Setup required · Configure WireGuard"
+        else -> "Off · Connect or manage profiles"
+    }
+}
+
 @Composable
 internal fun VpnSection(ctx: Context) {
     val scope = rememberCoroutineScope()
@@ -22,8 +42,8 @@ internal fun VpnSection(ctx: Context) {
     val profiles = remember(AppVpn.configVersion) { AppVpn.profiles(ctx) }
     val selected = remember(AppVpn.configVersion) { AppVpn.selected(ctx) }
     val index = profiles.indexOfFirst { it.first == selected }
-    val editable = !AppVpn.busy && AppVpn.status == MacWireGuard.Status.OFF
-    LaunchedEffect(Unit) { while (true) { AppVpn.refresh(); delay(3000) } }
+    val editable = AppVpn.checked && !AppVpn.busy && AppVpn.status == MacWireGuard.Status.OFF
+    WatchVpnStatus()
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
@@ -37,27 +57,26 @@ internal fun VpnSection(ctx: Context) {
                 }.getOrNull()
             }
             info = if (imported == null) "Could not read the profile or the file is too large."
-            else AppVpn.save(ctx, uri.toString().substringAfterLast('/').removeSuffix(".conf"), imported)
+            else AppVpn.save(ctx, uri.lastPathSegment.orEmpty().removeSuffix(".conf"), imported)
                 ?: "WireGuard profile saved encrypted."
         }
     }
 
-    SectionTitle("VPN")
-    Hint("Connect to your WireGuard provider directly from LiteStream. macOS administrator approval is required to start or stop the tunnel.")
-    Hint("The tunnel affects device traffic according to the profile's routes, including VLC. No kill switch. The VPN may stay active after quitting; reopen LiteStream to disconnect.")
-    if (!AppVpn.toolsReady) Hint("One-time setup in Terminal: brew install wireguard-tools bash")
+    SectionTitle("Connection")
+    StatusLine(when {
+        AppVpn.busy -> AppVpn.message
+        !AppVpn.checked -> "Checking tunnel status…"
+        AppVpn.status == MacWireGuard.Status.ACTIVE -> "VPN interface active — peer connectivity not verified"
+        AppVpn.status == MacWireGuard.Status.CLEANUP -> "Tunnel needs attention"
+        else -> "VPN off"
+    })
+    if (AppVpn.checked && !AppVpn.toolsReady) Hint("One-time setup in Terminal: brew install wireguard-tools bash")
     if (profiles.isNotEmpty()) {
         if (editable) SelectRow("VPN profile", profiles.getOrNull(index)?.second ?: "Select profile",
             profiles.map { it.second }, index) { AppVpn.select(ctx, profiles[it].first) }
         else Hint("Disconnect before switching profiles.")
     }
-    StatusLine(when {
-        AppVpn.busy -> AppVpn.message
-        AppVpn.status == MacWireGuard.Status.ACTIVE -> "VPN interface active — peer connectivity not verified"
-        AppVpn.status == MacWireGuard.Status.CLEANUP -> "Tunnel needs attention"
-        else -> "VPN off"
-    })
-    if (!AppVpn.busy) {
+    if (AppVpn.checked && !AppVpn.busy) {
         if (AppVpn.status != MacWireGuard.Status.OFF) {
             PillButton("Disconnect VPN") { info = null; AppVpn.change(ctx, false) }
         } else {
@@ -72,4 +91,5 @@ internal fun VpnSection(ctx: Context) {
         StatusLine(AppVpn.message)
     }
     StatusLine(info)
+    Hint("macOS administrator approval is required to start or stop the tunnel. Routes apply to device traffic, including VLC. No kill switch. VPN may stay active after quitting; reopen LiteStream to disconnect.")
 }

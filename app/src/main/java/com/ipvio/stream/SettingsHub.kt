@@ -65,7 +65,7 @@ private val CATS = listOf(
     Cat(AIcon.Info, "Über LiteStream TV", "Version, Quellen, Updates"),
     // Resets every settings tab at once (each tab 0..8 has its own reset for just that tab)
     Cat(AIcon.Warning, "Alles zurücksetzen", "Alle Einstellungen auf Standard")
-)
+) + if (dedicatedVpnSettings) listOf(Cat(AIcon.Lock, "VPN", "WireGuard")) else emptyList()
 
 /** Open a settings page directly (e.g. profile circle at the top with only one profile: page "Profiles"). */
 object SettingsNav {
@@ -74,6 +74,7 @@ object SettingsNav {
     const val HOME = 17
     /** "Reset all settings" page; the donate page is always the last one (one after this). */
     const val RESET_ALL = 19
+    const val VPN = 20
     var openPage by androidx.compose.runtime.mutableIntStateOf(-1)
 }
 
@@ -82,12 +83,12 @@ object SettingsNav {
 fun SettingsHub(onAdd: () -> Unit, reload: () -> Unit, onEditProvider: (Int) -> Unit) {
     val ctx = LocalContext.current
     var page by remember { mutableIntStateOf(-1) }
-    var last by remember { mutableIntStateOf(0) }
+    var last by remember { mutableIntStateOf(if (dedicatedVpnSettings) SettingsNav.VPN else 0) }
     LaunchedEffect(SettingsNav.openPage) {
         val p = SettingsNav.openPage
-        if (p >= 0) { SettingsNav.openPage = -1; last = p; page = p }
+        if (p >= 0) { SettingsNav.openPage = -1; if (p in CATS.indices) { last = p; page = p } }
     }
-    val cardFocus = remember { List(CATS.size) { if (it == 0) ContentFocus.req else FocusRequester() } }
+    val cardFocus = remember { List(CATS.size) { if (it == (if (dedicatedVpnSettings) SettingsNav.VPN else 0)) ContentFocus.req else FocusRequester() } }
     val backFocus = remember { FocusRequester() }
     BackHandler(enabled = page >= 0) { page = -1 }
     LaunchedEffect(page) {
@@ -102,7 +103,13 @@ fun SettingsHub(onAdd: () -> Unit, reload: () -> Unit, onEditProvider: (Int) -> 
                 Text("Einstellungen", color = Color.White, fontSize = spx(38), fontWeight = FontWeight.ExtraBold)
                 Text("Alles rund um Aussehen, Wiedergabe und Konto", color = Tok.TextLow, fontSize = spx(16))
             }
-            CATS.chunked(3).forEachIndexed { r, row ->
+            // The desktop VPN is a primary settings entry, not a nested General control.
+            if (dedicatedVpnSettings) {
+                val idx = SettingsNav.VPN
+                SettingsCard(Cat(AIcon.Lock, "VPN", VpnSettingsSummary()), idx,
+                    Modifier.fillMaxWidth().focusRequester(cardFocus[idx])) { last = idx; page = idx }
+            }
+            CATS.take(SettingsNav.VPN).chunked(3).forEachIndexed { r, row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(dpx(16))) {
                     row.forEachIndexed { c, cat ->
                         val idx = r * 3 + c
@@ -150,6 +157,7 @@ fun SettingsHub(onAdd: () -> Unit, reload: () -> Unit, onEditProvider: (Int) -> 
                 17 -> HomeLayoutPage(ctx)
                 15 -> ListImportPage(ctx)
                 SettingsNav.RESET_ALL -> ResetAllPage(ctx)
+                SettingsNav.VPN -> VpnSection(ctx)
                 else -> AboutPage(ctx)   // 18
             }
             // Every settings tab ends with a way back to the defaults. It resets only the settings of the tab that is open.
@@ -169,7 +177,8 @@ fun SettingsHub(onAdd: () -> Unit, reload: () -> Unit, onEditProvider: (Int) -> 
 
 /** Color per area: same structure as the home screen tiles (gradient, icon in the area color, arrow). */
 private fun catColors(i: Int): Triple<Color, Color, Color> {
-    val h = (i * 360f / CATS.size + 18f) % 360f
+    if (i == SettingsNav.VPN) return Triple(Color(0xFF176B69), Color(0xFF0C333A), Color(0xFF8BE8DE))
+    val h = (i * 360f / SettingsNav.VPN + 18f) % 360f
     return Triple(Color.hsv(h, 0.62f, 0.34f), Color.hsv(h, 0.70f, 0.14f), Color.hsv(h, 0.45f, 1f))
 }
 
@@ -527,7 +536,7 @@ private fun GeneralPage(ctx: Context) {
 
     SectionTitle("Network")
     DnsSection(ctx)
-    VpnSection(ctx)
+    if (!dedicatedVpnSettings) VpnSection(ctx)
 }
 
 internal fun canStartFromBoot(ctx: Context): Boolean =

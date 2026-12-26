@@ -107,7 +107,7 @@ compose.desktop {
             includeAllModules = true
             modules("java.management", "jdk.management")
             packageName = "LiteStream"
-            packageVersion = "1.0.10"
+            packageVersion = "1.0.11"
             macOS {
                 bundleID = "com.litestream.mac"
                 iconFile.set(project.file("icons/LiteStream.icns"))

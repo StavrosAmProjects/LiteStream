@@ -22,6 +22,8 @@ object AppVpn {
         private set
     var configVersion by mutableStateOf(0)
         private set
+    var checked by mutableStateOf(false)
+        private set
     var toolsReady by mutableStateOf(false)
         private set
     private fun prefs(c: Context) = c.applicationContext.getSharedPreferences("ipvio_vpn", Context.MODE_PRIVATE)
@@ -45,7 +47,7 @@ object AppVpn {
         return prefs(c).getString(if (id == "legacy") "cfg" else "profile:$id", null)?.let(Secrets::decrypt)
     }
 
-    private fun editable() = !busy && status == MacWireGuard.Status.OFF
+    private fun editable() = checked && !busy && status == MacWireGuard.Status.OFF
     fun select(c: Context, id: String) {
         if (!editable() || profiles(c).none { it.first == id }) return
         if (prefs(c).edit().putString("mac_selected", id).commit()) configVersion++
@@ -78,11 +80,11 @@ object AppVpn {
     suspend fun refresh() {
         if (busy) return
         val (ready, actual) = withContext(Dispatchers.IO) { MacWireGuard.available() to MacWireGuard.status() }
-        if (!busy) { toolsReady = ready; status = actual }
+        if (!busy) { toolsReady = ready; status = actual; checked = true }
     }
 
     fun change(c: Context, up: Boolean) {
-        if (busy || (up && status != MacWireGuard.Status.OFF)) return
+        if (!checked || busy || (up && status != MacWireGuard.Status.OFF)) return
         val conf = if (up) config(c) else null
         if (up && conf == null) { message = "Could not read the encrypted profile. Import it again."; return }
         busy = true

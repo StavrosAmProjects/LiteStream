@@ -15,6 +15,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+// Android keeps its existing General settings placement.
+internal const val dedicatedVpnSettings = false
+@Composable internal fun VpnSettingsSummary(): String = "WireGuard"
+
 /** Optional WireGuard controls. Config is stored only through Secrets and the tunnel starts only on user action. */
 @Composable
 internal fun VpnSection(ctx: Context) {
