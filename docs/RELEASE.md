@@ -1,6 +1,6 @@
 # LiteStream development updates
 
-`main` follows IPVIO upstream source. `LitestreamTV` is the TV product branch; `Litestream-Development` contains current experimental work. The development build uses package ID `com.litestream.tv`, version `0.2.0` (code 2). Debug builds use `com.litestream.tv.test` and install alongside production.
+`main` follows IPVIO upstream source. `Litestream-Development` is the active LiteStream TV/Future work branch; `LitestreamTV_Stable` is the stable LiteStream TV branch. They are initially aligned to the same commit, without a merge commit. Future work stays on Development; update Stable only to a validated snapshot when requested. Preserve its previous tip under an archive ref during the initial alignment. `LiteStream_Mac` is a separate macOS product branch. The development build uses package ID `com.litestream.tv`, version `0.2.0` (code 2). Debug builds use `com.litestream.tv.test` and install alongside production.
 
 ## Existing installations
 

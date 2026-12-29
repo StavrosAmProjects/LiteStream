@@ -137,11 +137,12 @@ The status list lives only in `docs/tasks/WORK_STATE.md` and `docs/REFACTORING-P
 
 ## 16. Branches and releases
 
-- `main`: releases only. It changes only through a merge commit from `dev`, via a pull request. No direct commits.
-- `dev`: development. Feature and fix branches start from `dev`; pull requests go into `dev`.
-- Merge `dev` into `main` with **"Create a merge commit"**, not squash. This keeps `dev` related to `main`.
-- Prepare a release in `dev`: raise `versionCode` and `versionName` in `app/build.gradle.kts`, add the CHANGELOG entry. After the merge into `main`, `release.yml` publishes `v<versionName>`. Manual fallback: `docs/RELEASE.md`.
-- No force pushes to `main` or `dev`.
+- `main` tracks IPVIO upstream source. It is not the LiteStream TV stable or development branch; leave it unchanged during LiteStream TV work.
+- `Litestream-Development` is the active LiteStream TV/Future work branch. Make all new Android TV commits there.
+- `LitestreamTV_Stable` is the stable LiteStream TV branch. At initial alignment it points to the exact same commit as `Litestream-Development`. Later development proceeds only on `Litestream-Development`; sync a validated stable snapshot only when the maintainer requests it.
+- Stable synchronization is a branch pointer update to the selected Development commit, with no merge commit. Preserve the previous stable tip under an archive ref before the initial realignment. Do not force-push either product branch.
+- `LiteStream_Mac` is a separate macOS product branch. Do not switch or modify it during Android TV work.
+- Build and release instructions for LiteStream TV are in `docs/RELEASE.md`; do not apply the upstream repository's old `dev` to `main` merge procedure to these product branches.
 
 ## 17. Tests for every change
 

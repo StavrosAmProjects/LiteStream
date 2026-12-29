@@ -2,6 +2,8 @@ Last update: 2026-12-29. Read `AGENTS.md` first, then this file.
 
 ## Current task
 
+T-074 (29 Dec 2026): Align `LitestreamTV_Stable` and `Litestream-Development` to the same selected commit without a merge; keep `main` upstream-only and `LiteStream_Mac` separate. Preserve the former stable tip under an archive ref. Future work stays on Development and Stable advances only when requested. Branch alignment is in progress. See `docs/tasks/T-074-stable-development-branch-alignment.md`.
+
 T-073 (29 Dec 2026): Added provider-agnostic large-country category grouping and touch long-press category favourites. Focused `CountryBrowseLogicTest` passes; debug APK builds and installed over the existing tablet app. Full `bash ./gradlew test` reports 535 tests, 3 failures in `LoadLogicTest.countrySelectionKeepsOnlyChosenLiveChannelsAndLeavesVodUntouched`, `PlayerButtonsLogicTest.toggleHidesAndRestoresAButton`, and `Round20Test.picksApk`. Tablet visual validation for the second provider's US groups remains open. See `docs/tasks/T-073-provider-agnostic-country-categories.md`.
 
 T-072 (2 Dec 2026): Added Graphify code maps on the locked baseline and Future branch; prepared the Future product/build identity and renamed branch. Source map refresh/query succeeded. Future build and tablet installation remain pending; see `docs/tasks/T-072-litestream-future.md`. Pre-existing local `HomeLayout.kt` and untracked `AGENTS.md` changes in the original worktree are preserved.
