@@ -4,6 +4,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -64,7 +65,7 @@ fun rememberMetaState(item: Item): MetaState {
 fun rememberMeta(item: Item): Meta? = rememberMetaState(item).meta
 
 @Composable
-fun PillButton(text: String, modifier: Modifier = Modifier, light: Boolean = false, icon: AIcon? = null, trailing: AIcon? = null, raw: Boolean = false, onClick: () -> Unit) {
+fun PillButton(text: String, modifier: Modifier = Modifier, light: Boolean = false, icon: AIcon? = null, trailing: AIcon? = null, raw: Boolean = false, onLongClick: () -> Unit = {}, onClick: () -> Unit) {
     var f by remember { mutableStateOf(false) }
     val pulse = rememberPulse()
     val s by animateFloatAsState(if (f) focusScale(1.07f) else 1f, label = "pill")
@@ -75,7 +76,7 @@ fun PillButton(text: String, modifier: Modifier = Modifier, light: Boolean = fal
             .clip(shape)
             .background(c.bg)
             .onFocusChanged { f = it.isFocused }
-            .clickable(onClick = { pulse.pulse(); onClick() })
+            .combinedClickable(onClick = { pulse.pulse(); onClick() }, onLongClick = onLongClick)
             .padding(horizontal = 24.dp, vertical = 12.dp),
         contentAlignment = Alignment.Center
     ) {

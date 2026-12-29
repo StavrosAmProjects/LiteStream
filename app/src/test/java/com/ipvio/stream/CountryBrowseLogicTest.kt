@@ -16,6 +16,10 @@ class CountryBrowseLogicTest {
         assertEquals("US", CountryBrowseLogic.classify("United States - Entertainment"))
         assertEquals("US", CountryBrowseLogic.classify("US | GENERAL"))
         assertEquals("CA", CountryBrowseLogic.classify("CA | SPORTS"))
+        assertEquals("US", CountryBrowseLogic.classify("General | US"))
+        assertEquals("HR", CountryBrowseLogic.classify("EXYU | CRO VIP"))
+        assertEquals("BA", CountryBrowseLogic.classify("EXYU | BIH VIP"))
+        assertEquals("SK", CountryBrowseLogic.classify("EU | SLOVAK VIP"))
         assertEquals("GR", CountryBrowseLogic.classify("Sports Greece HD"))
         assertEquals("GB", CountryBrowseLogic.classify("News | United Kingdom Today"))
     }
@@ -45,5 +49,19 @@ class CountryBrowseLogicTest {
     @Test fun usesCountryPrefixInChannelNameWhenProviderGroupHasNoCountry() {
         val channel = item("1", "UK | BBC One", "General")
         assertEquals("GB", CountryBrowseLogic.project(listOf(channel)).single().code)
+    }
+
+    @Test fun groupsLargeCountryCategorySetsAcrossProvidersAndKeepsSmallSetsFlat() {
+        val names = listOf("UK | GENERAL", "US | GENERAL", "CA | GENERAL", "GR | GENERAL") +
+            listOf("UK | ENTERTAINMENT", "UK | DOCUMENTARY", "UK | SPORTS", "UK | MOVIES", "UK | KIDS", "UK | MUSIC", "UK | NEWS") +
+            listOf("US | ENTERTAINMENT", "US | DOCUMENTARY", "US | SPORTS", "US | MOVIES", "US | KIDS", "US | MUSIC", "US | NEWS") +
+            listOf("CA | ENTERTAINMENT", "CA | DOCUMENTARY", "CA | SPORTS", "CA | MOVIES", "CA | KIDS", "CA | MUSIC", "CA | NEWS") +
+            listOf("GR | ENTERTAINMENT", "GR | DOCUMENTARY", "GR | SPORTS", "GR | MOVIES", "GR | KIDS", "GR | MUSIC")
+
+        val result = CountryBrowseLogic.largeCountryCategories(names)
+
+        assertEquals(setOf("GB", "US", "CA"), result.keys)
+        assertEquals(8, result.getValue("US").size)
+        assertFalse("GR" in result)
     }
 }

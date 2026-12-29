@@ -11,10 +11,13 @@ object CountryBrowseLogic {
     private val words = Regex("[^\\p{L}\\p{N}]+")
     private val flags = Regex("[\\x{1F1E6}-\\x{1F1FF}]{2}")
     private val shortCodes = setOf("CY", "GR", "UK", "GB")
+    private val isoCodes by lazy { Locale.getISOCountries().toSet() }
     private val aliases: Map<String, String> by lazy {
         val result = HashMap<String, String>()
         Locale.getISOCountries().forEach { code ->
             result[code] = code
+            runCatching { Locale("", code).getISO3Country().uppercase(Locale.ROOT) }
+                .getOrNull()?.takeIf { it.isNotBlank() }?.let { result[it] = code }
             val name = Locale("", code).getDisplayCountry(Locale.ENGLISH)
             if (name.isNotBlank()) result[normalize(name)] = code
         }
@@ -27,6 +30,11 @@ object CountryBrowseLogic {
         add("KR", "South Korea", "Korea Republic")
         add("CZ", "Czech Republic")
         add("RU", "Russia", "Russian Federation")
+        add("HR", "Croatia", "CRO")
+        add("BA", "Bosnia", "Bosnia and Herzegovina", "BIH")
+        add("RS", "Serbia", "SRB")
+        add("SI", "Slovenia", "SLO")
+        add("SK", "Slovak", "Slovakia")
         result
     }
     private val aliasMaxWords by lazy { aliases.keys.maxOf { it.split(' ').size } }
@@ -40,6 +48,7 @@ object CountryBrowseLogic {
             val normalized = normalize(part)
             if (normalized.isEmpty()) continue
             aliases[normalized]?.let { return it }
+            if (normalized.length == 2 && normalized in isoCodes) return normalized
             val tokens = normalized.split(' ')
             for (start in tokens.indices) {
                 for (size in 1..minOf(aliasMaxWords, tokens.size - start)) {
@@ -78,6 +87,13 @@ object CountryBrowseLogic {
     fun groupName(item: Item): String = item.group.ifBlank { "Other" }
 
     fun displayName(code: String): String = countryName(code)
+
+    /** Keeps small country sets flat and groups larger sets in the shared country/playlist catalogue. */
+    fun largeCountryCategories(groupNames: List<String>, minimumCategories: Int = 8): Map<String, List<String>> {
+        val byCountry = LinkedHashMap<String, MutableList<String>>()
+        groupNames.distinct().forEach { name -> classify(name)?.let { code -> byCountry.getOrPut(code) { mutableListOf() }.add(name) } }
+        return byCountry.filterValues { it.size >= minimumCategories }.mapValues { it.value.toList() }
+    }
 
     private fun normalize(text: String): String = words.replace(text.uppercase(Locale.ROOT), " ").trim().replace(Regex("\\s+"), " ")
 

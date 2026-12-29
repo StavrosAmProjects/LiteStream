@@ -192,10 +192,7 @@ fun LiveTab(liveAll: List<Item>, groupsAll: Map<String, List<Item>>, favsAll: Li
     val myLists = ChannelLists.lists.toList()
     val countryCategories = remember(groups.keys.toList(), CatOrder.version, phoneUi) {
         if (phoneUi) emptyMap() else {
-            val ordered = CatOrder.sorted(CatOrder.LIVE, groups.keys.filter { it !in HiddenCats.list })
-            val byCountry = LinkedHashMap<String, MutableList<String>>()
-            ordered.forEach { name -> CountryBrowseLogic.classify(name)?.let { code -> byCountry.getOrPut(code) { mutableListOf() }.add(name) } }
-            byCountry.filterValues { it.size > 7 }.mapValues { it.value.toList() }
+            CountryBrowseLogic.largeCountryCategories(CatOrder.sorted(CatOrder.LIVE, groups.keys.filter { it !in HiddenCats.list }))
         }
     }
     val aggregatedCountryCategories = remember(countryCategories) { countryCategories.values.flatten().toSet() }
@@ -640,7 +637,12 @@ fun LiveTab(liveAll: List<Item>, groupsAll: Map<String, List<Item>>, favsAll: Li
                 ) {
                     val selectedGroup = phoneGroup ?: "All categories"
                     Box {
-                        PillButton("${CountryBrowseLogic.flagEmoji(phoneCountry!!)} $selectedGroup ▾") { phoneGroupMenu = true }
+                        val favourite = phoneGroup?.let { it in CatFavs.list } == true
+                        PillButton(
+                            "${CountryBrowseLogic.flagEmoji(phoneCountry!!)} $selectedGroup${if (favourite) " ★" else ""} ▾",
+                            raw = true,
+                            onLongClick = { phoneGroup?.let { CatFavs.toggle(ctx, it) } }
+                        ) { phoneGroupMenu = true }
                         if (phoneGroupMenu) OptionPopup(listOf("All categories") + phoneCountryGroups, -1, { phoneGroupMenu = false }) { index ->
                             phoneGroup = phoneCountryGroups.getOrNull(index - 1)
                             phoneGroupMenu = false
@@ -761,14 +763,17 @@ fun LiveTab(liveAll: List<Item>, groupsAll: Map<String, List<Item>>, favsAll: Li
                             name == "ALL" -> "All channels"
                             name == FAV_CAT -> "Favourites"
                             LiveGenre.isGenreKey(name) -> LiveGenre.byKey(name)?.label ?: name
-                            else -> name
+                            else -> (if (name in CatFavs.list) "★ " else "") + name
                         }
                         Text(label, color = Color.White, fontSize = 18.sp, modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                            .background(Color(0x1FFFFFFF)).clickable {
-                                phoneNavOpen = false
-                                phoneCountry = null
-                                if (name == "COUNTRIES") countryBrowse = true else tapCategory(name)
-                            }.padding(16.dp))
+                            .background(Color(0x1FFFFFFF)).combinedClickable(
+                                onClick = {
+                                    phoneNavOpen = false
+                                    phoneCountry = null
+                                    if (name == "COUNTRIES") countryBrowse = true else tapCategory(name)
+                                },
+                                onLongClick = { if (name in groups) CatFavs.toggle(ctx, name) }
+                            ).padding(16.dp))
                     }
                 }
             }
@@ -873,7 +878,7 @@ private fun CatRow(
                 if (e.type == KeyEventType.KeyDown && e.key == Key.DirectionRight && e.nativeKeyEvent.repeatCount == 0) { onRight(); true } else false
             }
             .favKeys { onFav() }
-            .clickable(onClick = onClick)
+            .combinedClickable(onClick = onClick, onLongClick = onFav)
             .padding(horizontal = 14.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically
     ) {

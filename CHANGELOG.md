@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Group large country category sets under country flags across providers using country names and common country codes; keep original category names and order inside the group. Long-press a category to favourite it for quick access.
 - Add an optional fixed start channel through the Live TV channel menu.
 - Identify the Future build as **Litestream.Future** in the launcher, version details, debug/release APK filenames, and signed release asset; keep Android version numbers numeric for update checks.
 - Add code-only Graphify maps and refresh/query instructions on both the locked baseline and Future branch.

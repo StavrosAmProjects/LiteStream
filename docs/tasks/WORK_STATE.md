@@ -1,6 +1,8 @@
-Last update: 2026-12-02. Read `AGENTS.md` first, then this file.
+Last update: 2026-12-29. Read `AGENTS.md` first, then this file.
 
 ## Current task
+
+T-073 (29 Dec 2026): Added provider-agnostic large-country category grouping and touch long-press category favourites. Focused `CountryBrowseLogicTest` passes; debug APK builds and installed over the existing tablet app. Full `bash ./gradlew test` reports 535 tests, 3 failures in `LoadLogicTest.countrySelectionKeepsOnlyChosenLiveChannelsAndLeavesVodUntouched`, `PlayerButtonsLogicTest.toggleHidesAndRestoresAButton`, and `Round20Test.picksApk`. Tablet visual validation for the second provider's US groups remains open. See `docs/tasks/T-073-provider-agnostic-country-categories.md`.
 
 T-072 (2 Dec 2026): Added Graphify code maps on the locked baseline and Future branch; prepared the Future product/build identity and renamed branch. Source map refresh/query succeeded. Future build and tablet installation remain pending; see `docs/tasks/T-072-litestream-future.md`. Pre-existing local `HomeLayout.kt` and untracked `AGENTS.md` changes in the original worktree are preserved.
 

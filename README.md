@@ -48,7 +48,8 @@ Litestream.Future's product direction, branding, TV-first experience, and fork-s
 - Series: seasons on the left, episodes on the right with picture, rating and description; sections and "go to episode" for very long series
 
 **Live TV**
-- Country-first browsing with provider categories, favourites and your own channel lists
+- Country-first browsing with provider-agnostic grouping for countries that have more than seven categories; provider labels stay intact inside each flag group, alongside your own channel lists
+- Long-press categories to favourite them; reorder favourite categories and channels, and hide unwanted provider categories
 - Compact channel list or cards, playlist switching, channel ordering and remote channel surfing
 - TV guide, catch-up/archive ("from the beginning"), reminders with notification
 - Rewind live TV with an on-device buffer, record the current show (internal storage or USB)
