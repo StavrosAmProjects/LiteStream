@@ -26,9 +26,10 @@ The two product branches have diverged. The stable-only `HomeCountryShortcuts.re
 
 ## Validation and status
 
-- Remote inventory verified: `main`, `LiteStream_Mac`, `Litestream-Development`, and `LitestreamTV` exist.
-- Current Development is four commits ahead of its remote. Stable and Development have a common base, with one stable-only commit and 21 development-side commits at the comparison point; their current file trees are being aligned by setting the new stable ref to the Development commit.
+- Before alignment, the remote had `main`, `LiteStream_Mac`, `Litestream-Development`, and `LitestreamTV`.
+- At the initial comparison, Development was four commits ahead of its remote. Stable and Development had a common base, with one stable-only commit and 21 development-side commits. The stable-only `HomeCountryShortcuts.remove` change was present in the Development tree.
 - Full unit suite has three known failures recorded in T-073; debug build succeeded.
-- Branch sync and remote rename: pending.
+- Updated Development to `575710b4`; renamed the old stable ref to `LitestreamTV_PreSync_2026-12-29`; created `LitestreamTV_Stable` at the exact same `575710b4` commit. The update was atomic and used no merge or force-push.
+- Confirmed `main` remains `87b30707` and `LiteStream_Mac` remains `a8d0dbb8`.
 
-Status: in progress.
+Status: complete.
