@@ -140,7 +140,7 @@ The status list lives only in `docs/tasks/WORK_STATE.md` and `docs/REFACTORING-P
 - `main` tracks IPVIO upstream source. It is not the LiteStream TV stable or development branch; leave it unchanged during LiteStream TV work.
 - `Litestream-Development` is the active LiteStream TV/Future work branch. Make all new Android TV commits there.
 - `LitestreamTV_Stable` is the stable LiteStream TV branch. At initial alignment it points to the exact same commit as `Litestream-Development`. Later development proceeds only on `Litestream-Development`; sync a validated stable snapshot only when the maintainer requests it.
-- Stable synchronization is a branch pointer update to the selected Development commit, with no merge commit. Preserve the previous stable tip under an archive ref before the initial realignment. Do not force-push either product branch.
+- Stable synchronization is a branch pointer update to the selected Development commit, with no merge commit. Preserve the previous stable tip under a clearly named annotated rollback tag before realignment. Do not force-push either product branch.
 - `LiteStream_Mac` is a separate macOS product branch. Do not switch or modify it during Android TV work.
 - Build and release instructions for LiteStream TV are in `docs/RELEASE.md`; do not apply the upstream repository's old `dev` to `main` merge procedure to these product branches.
 

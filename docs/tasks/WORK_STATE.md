@@ -2,7 +2,7 @@ Last update: 2026-12-29. Read `AGENTS.md` first, then this file.
 
 ## Current task
 
-T-074 (29 Dec 2026): Aligned `LitestreamTV_Stable` and `Litestream-Development` to the same commit `575710b4` without a merge or force-push. Renamed the prior stable branch to `LitestreamTV_PreSync_2026-12-29` for rollback. Verified remote `main` and `LiteStream_Mac` tips were unchanged. Future work stays on Development; update Stable only to a validated snapshot when requested. Full suite has the three T-073 failures; debug build passed. See `docs/tasks/T-074-stable-development-branch-alignment.md`.
+T-074 (29 Dec 2026): Aligned `LitestreamTV_Stable` and `Litestream-Development` to the same commit without a merge or force-push. The former stable snapshot is preserved by annotated tag `LitestreamTV_Stable_Before_Development_Sync_2026-12-29`. Verified remote `main` and `LiteStream_Mac` tips were unchanged. Future work stays on Development; update Stable only to a validated snapshot when requested. Full suite has the three T-073 failures; debug build passed. See `docs/tasks/T-074-stable-development-branch-alignment.md`.
 
 T-073 (29 Dec 2026): Added provider-agnostic large-country category grouping and touch long-press category favourites. Focused `CountryBrowseLogicTest` passes; debug APK builds and installed over the existing tablet app. Full `bash ./gradlew test` reports 535 tests, 3 failures in `LoadLogicTest.countrySelectionKeepsOnlyChosenLiveChannelsAndLeavesVodUntouched`, `PlayerButtonsLogicTest.toggleHidesAndRestoresAButton`, and `Round20Test.picksApk`. Tablet visual validation for the second provider's US groups remains open. See `docs/tasks/T-073-provider-agnostic-country-categories.md`.
 
