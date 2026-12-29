@@ -1488,6 +1488,9 @@ fun PlayerScreen(req: PlayReq, zapList: List<Item>, liveAll: List<Item>, seriesI
                             PRoundButton(Modifier.focusRequester(liveFirst), label = "Senderliste", onLabel = setLabel, onClick = { openChannels() }) {
                                 PlayerIcon(PIcon.Channels, it)
                             }
+                            PRoundButton(label = "Back", onLabel = setLabel, onClick = onBack) {
+                                PlayerIcon(PIcon.Back, it)
+                            }
                             PRoundButton(label = "TV-Guide", onLabel = setLabel, onClick = { controls = false; showGuide = true }) {
                                 PlayerIcon(PIcon.Guide, it)
                             }
@@ -1640,6 +1643,9 @@ fun PlayerScreen(req: PlayReq, zapList: List<Item>, liveAll: List<Item>, seriesI
                                     }
                                 }
                                 Row(horizontalArrangement = Arrangement.spacedBy(PT.BtnGap), verticalAlignment = Alignment.CenterVertically) {
+                                    PRoundButton(label = "Back", onLabel = setLabel, onClick = onBack) {
+                                        PlayerIcon(PIcon.Back, it)
+                                    }
                                     if (arch) {
                                         PRoundButton(label = "Zurück zu Live", onLabel = setLabel, onClick = { backToLive() }) {
                                             AppIcon(AIcon.Live, it, size = 26.dp)

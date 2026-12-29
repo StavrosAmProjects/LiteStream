@@ -23,7 +23,7 @@ import kotlin.math.sin
 /** All player icons. They are drawn on a 24×24 grid and scale cleanly to any size. */
 enum class PIcon {
     Play, Pause, Replay, Forward, PrevEp, NextEp, AudioSubs, Speed, Episodes, Settings,
-    Channels, Guide, StarOn, StarOff, Aspect, External, Check, Chevron, Close
+    Channels, Guide, StarOn, StarOff, Aspect, External, Check, Chevron, Close, Back
 }
 
 @Composable
@@ -195,6 +195,12 @@ private fun DrawScope.drawPIcon(icon: PIcon, c: Color) {
         PIcon.Close -> {
             ln(c, u, 6f, 6f, 18f, 18f, 2.4f)
             ln(c, u, 18f, 6f, 6f, 18f, 2.4f)
+        }
+
+        PIcon.Back -> {
+            ln(c, u, 19f, 12f, 5f, 12f, 2.4f)
+            ln(c, u, 5f, 12f, 12f, 5f, 2.4f)
+            ln(c, u, 5f, 12f, 12f, 19f, 2.4f)
         }
     }
 }

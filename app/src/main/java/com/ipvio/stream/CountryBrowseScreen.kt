@@ -8,6 +8,10 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
@@ -61,7 +65,7 @@ fun CountryBrowseScreen(items: List<Item>, onExit: () -> Unit, onCustomize: (() 
     val countryFocus = remember { FocusRequester() }
     val groupFocus = remember { FocusRequester() }
     val channelFocus = remember { FocusRequester() }
-    val groupState = rememberLazyListState()
+    val groupState = rememberLazyGridState()
     val scope = rememberCoroutineScope()
     LaunchedEffect(countryCode) {
         if (groups.isNotEmpty()) {
@@ -123,10 +127,10 @@ fun CountryBrowseScreen(items: List<Item>, onExit: () -> Unit, onCustomize: (() 
             }
         }
     } else Row(Modifier.fillMaxSize().background(Bg).padding(20.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-        CountryPane("Länder", country?.let { "${CountryBrowseLogic.flagEmoji(it.code)} ${countryLabel(it)}" }, Modifier.weight(0.85f)) {
+        CountryPane("Countries", country?.let { "${CountryBrowseLogic.flagEmoji(it.code)} ${countryLabel(it)}" }, Modifier.weight(0.85f)) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                onCustomize?.let { FocusButton(Lang.tr("Auswahl anpassen"), if (countries.isEmpty()) Modifier.focusRequester(countryFocus) else Modifier, compact = true, onClick = it) }
-                if (countries.isEmpty()) BrowseHint("Keine Inhalte") else LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                onCustomize?.let { FocusButton("Adjust selection", if (countries.isEmpty()) Modifier.focusRequester(countryFocus) else Modifier, compact = true, onClick = it) }
+                if (countries.isEmpty()) BrowseHint("No content") else LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     itemsIndexed(countries, key = { _, item -> item.code }) { index, item ->
                         val modifier = (if (item.code == countryCode || (countryCode == null && index == 0)) Modifier.focusRequester(countryFocus) else Modifier).onPreviewKeyEvent { event ->
                             if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionRight) {
@@ -159,8 +163,8 @@ fun CountryBrowseScreen(items: List<Item>, onExit: () -> Unit, onCustomize: (() 
                 }
             }
         }
-        CountryPane("Kategorien", groupName, Modifier.weight(1.15f)) {
-            if (country == null) BrowseHint("Land auswählen") else if (groups.isEmpty()) BrowseHint("Keine Kategorien") else {
+        CountryPane("Categories", groupName, Modifier.weight(1.15f)) {
+            if (country == null) BrowseHint("Choose a country") else if (groups.isEmpty()) BrowseHint("No categories") else {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     FocusButton("↑ Page", Modifier.weight(1f), compact = true) {
                         if (groups.isNotEmpty()) {
@@ -175,14 +179,11 @@ fun CountryBrowseScreen(items: List<Item>, onExit: () -> Unit, onCustomize: (() 
                         }
                     }
                 }
-                LazyColumn(Modifier.weight(1f), state = groupState, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                LazyVerticalGrid(columns = GridCells.Fixed(2), modifier = Modifier.weight(1f), state = groupState,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 itemsIndexed(groups, key = { _, item -> item.name }) { index, item ->
                     val modifier = (if (item.name == groupName || (groupName == null && index == 0)) Modifier.focusRequester(groupFocus) else Modifier).onPreviewKeyEvent { event ->
-                        if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionLeft) {
-                            runCatching { countryFocus.requestFocus() }.getOrDefault(false)
-                        } else if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionRight) {
-                            runCatching { channelFocus.requestFocus() }.getOrDefault(false)
-                        } else if (event.type == KeyEventType.KeyDown && event.key == Key.ChannelUp) {
+                        if (event.type == KeyEventType.KeyDown && event.key == Key.ChannelUp) {
                             CatOrder.move(context, CatOrder.LIVE, groups.map { it.name }, item.name, -1); true
                         } else if (event.type == KeyEventType.KeyDown && event.key == Key.ChannelDown) {
                             CatOrder.move(context, CatOrder.LIVE, groups.map { it.name }, item.name, 1); true
@@ -201,8 +202,8 @@ fun CountryBrowseScreen(items: List<Item>, onExit: () -> Unit, onCustomize: (() 
                 Toast.makeText(context, "${group.name} pinned to Home", Toast.LENGTH_SHORT).show()
             }
         }
-        CountryPane("Sender", null, Modifier.weight(1.5f)) {
-            if (group == null) BrowseHint("Kategorie auswählen") else LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        CountryPane("Channels", null, Modifier.weight(1.5f)) {
+            if (group == null) BrowseHint("Choose a category") else LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 itemsIndexed(channels, key = { index, item -> "${item.src}|${item.id}#$index" }) { index, item ->
                     val modifier = (if (index == 0) Modifier.focusRequester(channelFocus) else Modifier).onPreviewKeyEvent { event ->
                         if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionLeft) {

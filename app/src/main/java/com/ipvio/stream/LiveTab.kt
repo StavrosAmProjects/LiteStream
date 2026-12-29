@@ -161,7 +161,7 @@ fun LiveTab(liveAll: List<Item>, groupsAll: Map<String, List<Item>>, favsAll: Li
     LaunchedEffect(sel) { if (hot != sel) hot = sel }
     LaunchedEffect(hot) {
         val target = hot
-        if (!phoneUi && target != sel) {
+        if (!phoneUi && target != sel && !target.startsWith("COUNTRY:")) {
             kotlinx.coroutines.delay(CATEGORY_DWELL_MS)
             if (hot == target) {
                 sel = target
@@ -175,6 +175,7 @@ fun LiveTab(liveAll: List<Item>, groupsAll: Map<String, List<Item>>, favsAll: Li
     var query by remember { mutableStateOf("") }
     var showMulti by remember { mutableStateOf(false) }
     var countryBrowse by remember { mutableStateOf(false) }
+    var expandedCountry by remember { mutableStateOf<String?>(null) }
     var phoneNavOpen by remember { mutableStateOf(false) }
     var phoneSelected by remember { mutableStateOf<Item?>(null) }
     var phoneCountry by remember { mutableStateOf<String?>(null) }
@@ -189,6 +190,15 @@ fun LiveTab(liveAll: List<Item>, groupsAll: Map<String, List<Item>>, favsAll: Li
     val kbFirst = remember { FocusRequester() }
     val favCats = CatFavs.list.filter { it in groups && it !in HiddenCats.list }
     val myLists = ChannelLists.lists.toList()
+    val countryCategories = remember(groups.keys.toList(), CatOrder.version, phoneUi) {
+        if (phoneUi) emptyMap() else {
+            val ordered = CatOrder.sorted(CatOrder.LIVE, groups.keys.filter { it !in HiddenCats.list })
+            val byCountry = LinkedHashMap<String, MutableList<String>>()
+            ordered.forEach { name -> CountryBrowseLogic.classify(name)?.let { code -> byCountry.getOrPut(code) { mutableListOf() }.add(name) } }
+            byCountry.filterValues { it.size > 7 }.mapValues { it.value.toList() }
+        }
+    }
+    val aggregatedCountryCategories = remember(countryCategories) { countryCategories.values.flatten().toSet() }
     // Only built when an own channel list needs it (thousands of channels, not needed for opening the tab)
     val byIdLazy = remember(live) { lazy { live.associateBy { it.id } } }
     // Order: favorites, own channel lists, "New channel list", all channels, categories
@@ -198,7 +208,8 @@ fun LiveTab(liveAll: List<Item>, groupsAll: Map<String, List<Item>>, favsAll: Li
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Recorder.list(ctx).map { Recorder.itemOf(it) } }
         LiveRecCache.items = value
     }
-    val names = (if (PlaylistStore.lists.size > 1) listOf("PL") else emptyList()) + favCats + listOf("COUNTRIES", "HOME", "GUIDE", "SEARCH", "MULTI", FAV_CAT) + (if (recs.isNotEmpty()) listOf("REC") else emptyList()) + myLists.map { ChannelListLogic.key(it) } + listOf("NEW", "ALL") + CatOrder.sorted(CatOrder.LIVE, groups.keys.toList()).filter { it !in favCats && it !in HiddenCats.list } + genres.keys.filter { it !in HiddenCats.list } + (if (HiddenCats.list.any { it in groups || it in genres }) listOf("HIDDEN") else emptyList())
+    val countryRows = countryCategories.flatMap { (code, categories) -> listOf("COUNTRY:$code") + if (expandedCountry == code) categories else emptyList() }
+    val names = (if (PlaylistStore.lists.size > 1) listOf("PL") else emptyList()) + favCats + listOf("COUNTRIES", "HOME", "GUIDE", "SEARCH", "MULTI", FAV_CAT) + (if (recs.isNotEmpty()) listOf("REC") else emptyList()) + myLists.map { ChannelListLogic.key(it) } + listOf("NEW", "ALL") + countryRows + CatOrder.sorted(CatOrder.LIVE, groups.keys.toList()).filter { it !in favCats && it !in HiddenCats.list && it !in aggregatedCountryCategories } + genres.keys.filter { it !in HiddenCats.list } + (if (HiddenCats.list.any { it in groups || it in genres }) listOf("HIDDEN") else emptyList())
     val catKeys = remember(names) { val seen = HashSet<String>(); names.mapIndexed { i, n -> if (seen.add(n)) n else "$n#$i" } }
     val curList = ChannelLists.byKey(sel)
     // Own list currently being filled (OK on a channel adds it); declared early because bundling depends on it
@@ -395,6 +406,24 @@ fun LiveTab(liveAll: List<Item>, groupsAll: Map<String, List<Item>>, favsAll: Li
                 // Stable keys: after moving a category, focus and menu state move with the row (duplicates get an index suffix)
                 itemsIndexed(names, key = { i, n -> catKeys.getOrElse(i) { "$n#$i" } }) { _, n ->
                     val ml = ChannelLists.byKey(n)
+                    if (n.startsWith("COUNTRY:")) {
+                        val code = n.removePrefix("COUNTRY:")
+                        val categories = countryCategories[code].orEmpty()
+                        fun toggleCountry() {
+                            if (expandedCountry == code) {
+                                if (sel in categories) { sel = "ALL"; LiveMemory.setSel(ctx, "ALL") }
+                                expandedCountry = null
+                            } else expandedCountry = code
+                        }
+                        CatRow(
+                            "${CountryBrowseLogic.flagEmoji(code)}  ${CountryBrowseLogic.displayName(code)}",
+                            categories.size,
+                            expandedCountry == code,
+                            if (n == hot) Modifier.focusRequester(ContentFocus.req) else Modifier,
+                            onFocus = { hot = n; inChannels = false }, onRight = { toggleCountry() }, onFav = {}, raw = true
+                        ) { toggleCountry() }
+                        return@itemsIndexed
+                    }
                     if (n == "GUIDE") {
                         // TV guide as in the design: starts the last watched (otherwise first) channel of the selection and opens the guide
                         CatRow("TV-Guide", -1, false, Modifier, onFocus = {}, onRight = { enterChannels() }, onFav = {}, icon = AIcon.Grid) {
@@ -485,10 +514,10 @@ fun LiveTab(liveAll: List<Item>, groupsAll: Map<String, List<Item>>, favsAll: Li
                         return@itemsIndexed
                     }
                     val label = when {
-                        n == "COUNTRIES" -> "Länder"
-                        n == FAV_CAT -> "Favoriten"
-                        n == "HOME" -> "Start"
-                        n == "ALL" -> "Alle Sender"
+                        n == "COUNTRIES" -> "Countries"
+                        n == FAV_CAT -> "Favourites"
+                        n == "HOME" -> "Home"
+                        n == "ALL" -> "All channels"
                         n == "REC" -> "Aufnahmen"
                         LiveGenre.isGenreKey(n) -> LiveGenre.byKey(n)?.label ?: n
                         ml != null -> ml.name
@@ -518,7 +547,8 @@ fun LiveTab(liveAll: List<Item>, groupsAll: Map<String, List<Item>>, favsAll: Li
                     Box {
                         CatRow(
                             label, count, n == hot,
-                            (if (n == hot) Modifier.focusRequester(ContentFocus.req) else Modifier).then(
+                            (if (n == hot) Modifier.focusRequester(ContentFocus.req) else Modifier)
+                                .padding(start = if (n in aggregatedCountryCategories && !phoneUi) 14.dp else 0.dp).then(
                                 if (plainCat && floatingCat == n) Modifier.onPreviewKeyEvent { k ->
                                     // While floating every key belongs to the move: Up/Down move, OK puts it down, Left/Right do nothing
                                     if (k.type != KeyEventType.KeyDown) return@onPreviewKeyEvent k.key != Key.Back

@@ -33,6 +33,8 @@ object CountryBrowseLogic {
 
     /** ISO country code, or null when the provider label has no confident country marker. */
     fun classify(label: String): String? {
+        val prefixCode = Regex("^\\s*([A-Za-z]{2})\\s*(?=[|/:;,_\\-])").find(label)?.groupValues?.get(1)?.uppercase(Locale.ROOT)
+        prefixCode?.let { code -> aliases[code]?.let { return it } }
         val marked = flags.replace(label) { match -> flagCode(match.value)?.let { " $it " } ?: " " }
         for (part in separators.split(marked)) {
             val normalized = normalize(part)
@@ -74,6 +76,8 @@ object CountryBrowseLogic {
     }
 
     fun groupName(item: Item): String = item.group.ifBlank { "Other" }
+
+    fun displayName(code: String): String = countryName(code)
 
     private fun normalize(text: String): String = words.replace(text.uppercase(Locale.ROOT), " ").trim().replace(Regex("\\s+"), " ")
 

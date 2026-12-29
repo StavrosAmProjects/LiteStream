@@ -14,6 +14,8 @@ class CountryBrowseLogicTest {
         assertEquals("GB", CountryBrowseLogic.classify("Drama | GB"))
         assertEquals("GB", CountryBrowseLogic.classify("🇬🇧 Great Britain | Sports"))
         assertEquals("US", CountryBrowseLogic.classify("United States - Entertainment"))
+        assertEquals("US", CountryBrowseLogic.classify("US | GENERAL"))
+        assertEquals("CA", CountryBrowseLogic.classify("CA | SPORTS"))
         assertEquals("GR", CountryBrowseLogic.classify("Sports Greece HD"))
         assertEquals("GB", CountryBrowseLogic.classify("News | United Kingdom Today"))
     }
